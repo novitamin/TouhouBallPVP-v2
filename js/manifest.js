@@ -18,6 +18,7 @@ window.TBP_MANIFEST = [
   'js/content/roster.js',
   'js/content/mutations.js',
   'js/content/modes.js',
+  'js/content/codex.js',
   'js/core/skill-registry.js',
   'js/core/skill-primitives.js',
   'js/core/skill-entities.js',
@@ -49,5 +50,6 @@ window.TBP_MANIFEST = [
   'js/app/session.js',
   'js/app/home.js',
   'js/app/setup.js',
-  'js/app/play.js'
+  'js/app/play.js',
+  'js/app/codex.js'
 ];

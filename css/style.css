@@ -36,7 +36,7 @@ html, body {
   color-scheme: light;
 }
 
-body.page-home, body.page-setup {
+body.page-home, body.page-setup, body.page-codex {
   min-height: 100vh;
   overflow-y: auto;
   background:
@@ -46,7 +46,7 @@ body.page-home, body.page-setup {
 }
 
 /* 轻装饰：低饱和光斑 + 细格子（纯视觉，盖在渐变底下） */
-body.page-home::before, body.page-setup::before {
+body.page-home::before, body.page-setup::before, body.page-codex::before {
   content: "";
   position: fixed;
   inset: 0;
@@ -662,7 +662,173 @@ button[hidden] { display: none; }
 #play-hud .hud-team { font-weight: 600; }
 
 /* =========================================================
- * 窄屏（手机）适配：主界面单列、设置页折行
+ * 角色图鉴 codex.html（浅色主题，左列表右详情）
+ * ========================================================= */
+.codex-search {
+  margin-left: auto;
+  width: 220px;
+  padding: 7px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--field);
+}
+.bar-links a.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 600;
+}
+
+.codex {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 18px 24px 48px;
+  display: grid;
+  grid-template-columns: 288px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.codex-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  position: sticky;
+  top: 64px;
+}
+.codex-list[hidden] { display: none; }
+
+.cx-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  text-align: center;
+  transition: border-color 0.12s ease, transform 0.12s ease, box-shadow 0.12s ease;
+}
+.cx-card:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+.cx-card.active {
+  border-color: var(--accent);
+  background: #f2f9ff;
+  box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
+}
+
+.cx-avatar, .cx-portrait {
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #e9f2fa;
+}
+.cx-avatar {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+}
+.cx-avatar img, .cx-portrait img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.cx-avatar-fallback { font-size: 22px; font-weight: 700; }
+
+.cx-card-name { font-size: 13px; font-weight: 700; color: #14334f; }
+.cx-card-stats { color: var(--dim); font-size: 11px; white-space: nowrap; }
+.cx-empty {
+  grid-column: 1 / -1;
+  padding: 24px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  color: var(--dim);
+  font-size: 13px;
+  text-align: center;
+}
+
+.codex-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.codex-detail[hidden] { display: none; }
+
+.cx-head { display: flex; gap: 18px; align-items: center; }
+.cx-portrait {
+  flex: none;
+  width: 150px;
+  height: 150px;
+}
+.cx-title { display: flex; align-items: center; gap: 10px; }
+.cx-dot { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+.cx-name { margin: 0; font-size: 26px; font-weight: 800; color: #14334f; }
+.cx-sub { margin-top: 2px; color: var(--muted); font-size: 13px; }
+.cx-tags { margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap; }
+.cx-tag {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cx-tag.ghost { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
+.cx-tag.off { background: #fdf0ef; color: #b3544e; border: 1px solid #eccfcc; }
+
+.cx-bars { display: flex; flex-direction: column; gap: 10px; }
+.cx-bar-row { display: flex; flex-direction: column; gap: 4px; }
+.cx-bar-head { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.cx-bar-k { color: #3f6383; font-weight: 600; }
+.cx-bar-v { font-variant-numeric: tabular-nums; }
+.cx-bar-track {
+  height: 8px;
+  border-radius: 4px;
+  background: #e6eef7;
+  overflow: hidden;
+}
+.cx-bar-track i {
+  display: block;
+  height: 100%;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.cx-skills { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.cx-skill {
+  --sk: var(--accent);
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--sk);
+  border-radius: 12px;
+  background: #f8fbfe;
+}
+.cx-skill-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.cx-skill-name { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; color: #14334f; }
+.cx-skill-name .cx-dot { width: 9px; height: 9px; background: var(--sk); }
+.cx-skill-tags { display: flex; gap: 6px; flex: none; }
+.cx-skill-desc { margin: 6px 0 0; font-size: 13px; line-height: 1.55; color: #2c4a66; }
+.cx-skill-rows {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 14px;
+}
+.cx-skill-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+.cx-skill-row .k { color: var(--dim); }
+.cx-skill-row .v { color: #2c4f6e; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; word-break: break-all; }
+
+/* 异变页签 */
+.mut-page { display: flex; flex-direction: column; gap: 16px; grid-column: 1 / -1; }
+.mut-page[hidden] { display: none; }
+.mut-group-title { margin: 4px 0 10px; font-size: 14px; font-weight: 700; color: #14334f; }
+
+/* =========================================================
+ * 窄屏（手机）适配：主界面单列、设置页折行、图鉴上下堆叠
  * ========================================================= */
 @media (max-width: 720px) {
   .home { padding: 40px 18px 44px; }
@@ -688,4 +854,11 @@ button[hidden] { display: none; }
   .dock { flex-wrap: wrap; padding: 10px 14px; gap: 8px; }
   .dock .url { order: 3; flex-basis: 100%; }
   .dock .primary { flex: 1; text-align: center; }
+
+  /* 图鉴：上下堆叠，列表横向铺开 */
+  .codex { grid-template-columns: 1fr; padding: 14px 14px 40px; }
+  .codex-list { position: static; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+  .codex-search { order: 3; width: 100%; margin-left: 0; }
+  .cx-head { flex-direction: column; align-items: flex-start; }
+  .cx-skills { grid-template-columns: 1fr; }
 }

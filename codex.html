@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>角色图鉴 · 东方弹球 PVP v2</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-codex">
+  <header class="bar">
+    <a class="bar-back" href="index.html">← 主界面</a>
+    <div class="bar-title">
+      <h1>角色图鉴</h1>
+      <span id="codex-count"></span>
+    </div>
+    <input id="codex-search" class="codex-search" type="search" placeholder="搜索角色名 / id / 技能名…" autocomplete="off">
+    <nav class="bar-links" id="codex-tabs">
+      <a href="#" data-tab="char">角色</a>
+      <a href="#" data-tab="mut">异变</a>
+      <a href="editor.html">编辑器</a>
+    </nav>
+  </header>
+
+  <main class="codex">
+    <aside id="codex-list" class="codex-list"></aside>
+    <section id="codex-detail" class="codex-detail"></section>
+    <section id="mut-list" class="mut-page" hidden></section>
+  </main>
+
+  <script src="js/data/characters-data.js"></script>
+  <script src="js/data/mutations-data.js"></script>
+  <script src="js/manifest.js"></script>
+  <script src="js/kernel.js"></script>
+  <script>window.TBP_ENTRY = 'app/codex';</script>
+  <script src="js/platform/loader.js"></script>
+</body>
+</html>
