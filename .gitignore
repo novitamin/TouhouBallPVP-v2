@@ -1,0 +1,19 @@
+# 依赖 / 工具
+node_modules/
+
+# 音频素材：本地自备，不入库（清单见 assets/audio/README.md）
+assets/audio/*
+!assets/audio/README.md
+
+# 本地录制的视频与元数据
+recordings/
+
+# 临时 / 编辑器产物
+.preview/
+*.crswap
+.workbuddy/
+*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db

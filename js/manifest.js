@@ -1,0 +1,17 @@
+/* =========================================================
+ * js/manifest.js — 模块清单（零构建下的唯一加载顺序来源）
+ * ---------------------------------------------------------
+ * · 浏览器：index.html 等页面只引 kernel.js + 本文件 + platform/loader.js，
+ *           loader 按本清单依次注入脚本。
+ * · Node 测试：_harness.js 在 vm 沙箱里按同一份清单加载。
+ * 新增 js 模块时：在对应目录写文件（TBP.define），再到本数组登记路径。
+ * 纯数据文件（js/data/*.js）不是模块，由页面 / 测试显式先加载。
+ * ========================================================= */
+window.TBP_MANIFEST = [
+  'js/core/config.js',
+  'js/core/math.js',
+  'js/core/rng.js',
+  'js/core/events.js',
+  'js/core/match-descriptor.js',
+  'js/content/characters.js'
+];
