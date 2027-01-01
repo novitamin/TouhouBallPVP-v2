@@ -646,6 +646,33 @@ button[hidden] { display: none; }
   font-weight: 700;
 }
 
+/* 对局页左侧黑边提示（对齐原版 .hud-side 的显示规则：没有黑边就收起） */
+body.page-play .hud-side {
+  position: fixed;
+  left: 0;
+  top: 0;
+  height: 100%;
+  width: calc((100vw - min(100vw, 75vh)) / 2);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 14px;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.52);
+  font: 500 13px/1.55 -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  pointer-events: none;
+  user-select: none;
+}
+body.page-play .hud-side #hud-keys { color: rgba(255, 255, 255, 0.36); }
+body.page-play .hud-side > div { white-space: nowrap; }
+body.page-play .hud-side.hide { display: none; }
+@media (max-aspect-ratio: 1080/1440) {
+  body.page-play .hud-side { display: none; }
+}
+
 /* 对局页小 HUD：时间 + 各队存活数（DOM 覆盖层，不进画布） */
 #play-hud {
   position: absolute;

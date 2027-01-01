@@ -70,6 +70,28 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Audio, Session) {
       hudEl.hidden = false;
     }
 
+    /* 模式说明 / 快捷键提示：对齐原版 hudInfo()（画布左侧黑边上，不够宽就整块收起） */
+    var hintEl = document.getElementById('play-hint');
+    var hintTip = document.getElementById('hud-tip');
+    var hintKeys = document.getElementById('hud-keys');
+    function fitHint() {
+      if (!hintEl) return;
+      hintEl.classList.remove('hide');
+      var room = hintEl.clientWidth - 28;
+      var need = Math.max(hintTip ? hintTip.scrollWidth : 0, hintKeys ? hintKeys.scrollWidth : 0);
+      if (room <= 0 || need > room) hintEl.classList.add('hide');
+    }
+    function refreshHint() {
+      if (!renderer.hudInfo || !hintTip || !hintKeys) return;
+      try {
+        var info = renderer.hudInfo();
+        hintTip.textContent = info.tip || '';
+        hintKeys.textContent = info.keys || '';
+        fitHint();
+      } catch (e) {}
+    }
+    window.addEventListener('resize', fitHint);
+
     var game = null;
     var fx = null;
     var fatal = null;
@@ -143,6 +165,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Audio, Session) {
 
       setStatus('ready');
       renderer.draw(game, fx);
+      refreshHint();
       syncOver();
       renderHud(true);
     }
