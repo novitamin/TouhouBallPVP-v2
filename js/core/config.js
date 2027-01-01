@@ -11,6 +11,9 @@ TBP.define('core/config', function () {
     /* 引擎版本：进入录像 meta / 种子标签，规则或随机流含义变化时递增 */
     engineVersion: '2.0.0',
 
+    /* 发布版本：页面展示用，与 CHANGELOG.md 最新版同步 */
+    releaseVersion: '0.9.0',
+
     world: { width: 1080, height: 1440 },
     arena: { x: 80, y: 210, w: 920, h: 1060 },
     bg: '#3193da',

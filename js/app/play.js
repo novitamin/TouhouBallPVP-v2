@@ -52,6 +52,24 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
     var setupLink = document.getElementById('btn-setup');
     if (setupLink) setupLink.setAttribute('href', setupHref(search, draft));
 
+    /* 小 HUD：时间 + 各队存活数（DOM 覆盖层，节流刷新，不进画布） */
+    var hudEl = document.getElementById('play-hud');
+    var hudAt = -1;
+    function hudPad(n) { return (n < 10 ? '0' : '') + n; }
+    function renderHud(force) {
+      if (!hudEl) return;
+      if (fatal || !game || game.state === 'over') { hudEl.hidden = true; return; }
+      if (!force && game.time - hudAt < 200) return;
+      hudAt = game.time;
+      var secs = Math.floor(game.time / 1000);
+      var parts = [hudPad(Math.floor(secs / 60)) + ':' + hudPad(secs % 60)];
+      for (var t = 0; t < game.teams.length; t++) {
+        parts.push('P' + (t + 1) + ' ' + game.alive(t).length + '/' + game.teams[t].units.length);
+      }
+      hudEl.textContent = parts.join(' · ');
+      hudEl.hidden = false;
+    }
+
     var game = null;
     var fx = null;
     var fatal = null;
@@ -117,6 +135,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
       setStatus('ready');
       renderer.draw(game, fx);
       syncOver();
+      renderHud(true);
     }
 
     function restart() {
@@ -153,11 +172,13 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
 
       fx.update(dt);
       renderer.draw(game, fx);
+      renderHud(false);
 
       if (game.state !== lastState) {
         lastState = game.state;
         setStatus('running');
         syncOver();
+        renderHud(true);
       }
 
       window.requestAnimationFrame(frame);
