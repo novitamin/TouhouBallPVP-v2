@@ -151,6 +151,34 @@ TBP.define('render/renderer', ['core/config', 'core/math'], function (C, U) {
       }
       ctx.restore();
 
+      /* 技能冷却点：亮 = 可用，暗 = 冷却中，白圈 = 正在前摇 */
+      var sks = u.skills || [];
+      if (sks.length) {
+        ctx.save();
+        var pr = 5.5, gap = 16;
+        var sx = p.x - (sks.length - 1) * gap / 2;
+        var sy = y + h + 12;
+        for (var si = 0; si < sks.length; si++) {
+          var sk = sks[si].def;
+          var ready = sks[si].cd <= 0;
+          ctx.beginPath();
+          ctx.arc(sx + si * gap, sy, pr, 0, Math.PI * 2);
+          ctx.fillStyle = ready ? (sk.color || '#ffffff') : 'rgba(0,0,0,0.55)';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+          ctx.stroke();
+          if (u.casting && u.casting.inst === sks[si]) {
+            ctx.beginPath();
+            ctx.arc(sx + si * gap, sy, pr + 4, 0, Math.PI * 2);
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+
       /* 多人局：血条左侧 P1/P2 标记 */
       if (game.multiTeam) {
         ctx.save();
@@ -159,6 +187,74 @@ TBP.define('render/renderer', ['core/config', 'core/math'], function (C, U) {
         ctx.textBaseline = 'middle';
         ctx.fillStyle = (game.teams[u.team] && game.teams[u.team].color) || '#ffffff';
         ctx.fillText('P' + (u.team + 1), x - 8, y + h / 2);
+        ctx.restore();
+      }
+    }
+
+    /* 投射物：阴阳玉（太极球）/ 飞刀 / 普通光球 */
+    function drawProjectiles(game) {
+      var list = game.projectiles || [];
+      for (var i = 0; i < list.length; i++) {
+        var p = list[i];
+        var ang = (p.vx || p.vy) ? Math.atan2(p.vy, p.vx) : (p.ang || 0);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        if (p.delay > 0) ctx.globalAlpha = 0.85;
+
+        if (p.style === 'taiji') {
+          ctx.save();
+          ctx.rotate(game.time * 0.006);
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 18;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, -Math.PI / 2, Math.PI / 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, p.r / 2, p.r / 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(0, -p.r / 2, p.r / 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        } else if (p.style === 'knife') {
+          ctx.rotate(ang);
+          ctx.fillStyle = p.color;
+          ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(p.r * 1.9, 0);
+          ctx.lineTo(-p.r * 0.6, p.r * 0.75);
+          ctx.lineTo(-p.r * 0.2, 0);
+          ctx.lineTo(-p.r * 0.6, -p.r * 0.75);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 16;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(255,255,255,0.75)';
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r * 0.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
@@ -241,6 +337,7 @@ TBP.define('render/renderer', ['core/config', 'core/math'], function (C, U) {
         if (!u.dead) drawHp(u, game, tops[i]);
       }
 
+      drawProjectiles(game);
       if (fx) fx.drawOver(ctx);
       ctx.restore();
 

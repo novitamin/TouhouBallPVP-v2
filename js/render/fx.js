@@ -11,7 +11,7 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
   var V = RNG.visual;
 
   function create() {
-    var popups = [], rings = [], parts = [], shake = 0, over = null;
+    var popups = [], rings = [], parts = [], beams = [], shake = 0, over = null;
 
     function bind(bus) {
       bus.on('damage', function (p) {
@@ -71,6 +71,59 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
       bus.on('roundOver', function (p) {
         over = { winner: p.winner, byTimeout: !!p.byTimeout, t: 0 };
       });
+
+      /* 有前摇的技能：起手时飘技能名 + 一圈聚气环 */
+      bus.on('cast', function (p) {
+        var u = p.unit, sk = p.skill;
+        if (!u || !u.body || !sk) return;
+        if ((sk.cast || 0) > 0) {
+          popups.push({
+            x: u.body.position.x, y: u.body.position.y - u.def.radius - 56,
+            text: sk.name || '', color: sk.color || '#ffffff', t: 0, life: 800, size: 32
+          });
+          rings.push({
+            x: u.body.position.x, y: u.body.position.y,
+            r0: u.def.radius * 0.8, r1: u.def.radius * 2.2,
+            t: 0, life: 300, color: sk.color || '#ffffff', width: 6
+          });
+        }
+      });
+
+      /* 光束（魔炮等）：粗线渐隐 + 白色核心 */
+      bus.on('beam', function (p) {
+        beams.push({
+          x: p.x, y: p.y, dir: { x: p.dir.x, y: p.dir.y },
+          length: p.length, width: p.width,
+          color: p.color || '#ffffff', t: 0, life: 340
+        });
+        shake = Math.max(shake, 22);
+      });
+
+      /* 大范围招式（时间停止等）：扩散大环 + 文字 */
+      bus.on('zone', function (p) {
+        if (p.x === undefined) return;
+        rings.push({
+          x: p.x, y: p.y, r0: 40, r1: p.radius || 320,
+          t: 0, life: 640, color: p.color || '#ffffff', width: 12
+        });
+        if (p.label) {
+          popups.push({
+            x: p.x, y: p.y - 92, text: p.label,
+            color: p.color || '#ffffff', t: 0, life: 1150, size: 40
+          });
+        }
+        shake = Math.max(shake, 10);
+      });
+
+      /* 突进：脚下起一圈 */
+      bus.on('dash', function (p) {
+        if (!p.unit || !p.unit.body) return;
+        rings.push({
+          x: p.unit.body.position.x, y: p.unit.body.position.y,
+          r0: p.unit.def.radius * 0.7, r1: p.unit.def.radius * 1.9,
+          t: 0, life: 240, color: p.color || '#ffffff', width: 8
+        });
+      });
     }
 
     function update(dt) {
@@ -82,6 +135,10 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
       for (i = rings.length - 1; i >= 0; i--) {
         rings[i].t += dt;
         if (rings[i].t >= rings[i].life) rings.splice(i, 1);
+      }
+      for (i = beams.length - 1; i >= 0; i--) {
+        beams[i].t += dt;
+        if (beams[i].t >= beams[i].life) beams.splice(i, 1);
       }
       for (i = parts.length - 1; i >= 0; i--) {
         var q = parts[i];
@@ -120,9 +177,26 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
       }
     }
 
-    /* 碎粒 + 伤害飘字（画在单位之后） */
+    /* 碎粒 + 光束 + 伤害飘字（画在单位之后） */
     function drawOver(ctx) {
       var i;
+      for (i = 0; i < beams.length; i++) {
+        var b = beams[i];
+        var bk = b.t / b.life;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - bk * bk);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = b.width * (1 - bk * 0.55);
+        ctx.beginPath();
+        ctx.moveTo(b.x, b.y);
+        ctx.lineTo(b.x + b.dir.x * b.length, b.y + b.dir.y * b.length);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(4, b.width * 0.28 * (1 - bk * 0.6));
+        ctx.stroke();
+        ctx.restore();
+      }
       for (i = 0; i < parts.length; i++) {
         var q = parts[i];
         ctx.save();

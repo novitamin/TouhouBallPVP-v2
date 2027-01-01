@@ -11,8 +11,8 @@
  *   · 所有计时用传入的 ms（固定 1000/60），不读系统时钟
  *   · 同一 描述(队伍+模式) + 种子 → 同一结果（胜负 / 血量 / 帧数 / 事件序列）
  * ========================================================= */
-TBP.define('core/game', ['core/config', 'core/math', 'core/rng', 'core/events', 'content/roster', 'core/ai'],
-function (C, U, RNG, Events, Roster, AI) {
+TBP.define('core/game', ['core/config', 'core/math', 'core/rng', 'core/events', 'content/roster', 'core/ai', 'core/skills', 'core/skill-primitives'],
+function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
   'use strict';
 
   var M = window.Matter;
@@ -40,6 +40,7 @@ function (C, U, RNG, Events, Roster, AI) {
     this.world = this.engine.world;
 
     this.units = [];
+    this.projectiles = [];
     this.time = 0;
     this.frames = 0;
     this.startT = this.rules.startDelay;
@@ -157,6 +158,7 @@ function (C, U, RNG, Events, Roster, AI) {
           }
         };
         self.units.push(u);
+        Skills.attach(self, u);
       });
     });
   };
@@ -540,6 +542,8 @@ function (C, U, RNG, Events, Roster, AI) {
     }
 
     AI.update(this, ms);
+    Skills.update(this, ms);
+    Prims.update(this, ms);
     M.Engine.update(this.engine, ms);
   };
 

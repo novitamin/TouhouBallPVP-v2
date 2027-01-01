@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-Phase 0–2 已完成（v0.2.0 已推送）；当前待验收：**P2b 最小渲染** + **P2c 多页面壳**。
+Phase 0–2 已完成（v0.3.0 已推送）；当前待验收：**P3a 技能系统切片**（技能运行时 + 首批 5 个技能）。
 
 ### 页面与流程
 
@@ -25,16 +25,17 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 选人草稿存在 localStorage（`tbp.v2.draft`），刷新 / 回到 setup 不丢；模式模板定义在 `js/content/modes.js`
 - 命令行无渲染跑局：`node tools/sim.js`
 - 浏览器自动冒烟：`node tools/smoke-browser.js`（`--url` / `--wait` / `--shot` / `--eval` / `--pre`）
-- 测试：`node tests/run.js`（75 项）
+- 测试：`node tests/run.js`（82 项）
 
-> 尚未实现：技能释放（P3）、异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
+> 尚未实现：其余 33 个技能、异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
 
 已完成模块：
 
 - 地基（P0/P1）：模块内核、manifest、配置 / 数学 / 随机（逻辑流与视觉流分离）/ 事件 / 对阵描述、技能 schema 单源（38 技能）、角色校验
 - 引擎（P2）：`content/roster`、`core/game`（任意队伍数、物理、伤害、普攻、判胜、统计、事件）、`core/ai`、`core/sim`
-- 表现与入口（P2b）：`render/fx`（飘字 / 冲击环 / 碎粒 / 屏震 / 结算）、`render/renderer`（固定 1080×1440、立绘 / 血条 / HUD / 结算遮罩）、`app/play`
+- 表现与入口（P2b）：`render/fx`（飘字 / 冲击环 / 碎粒 / 屏震 / 结算 / 光束）、`render/renderer`（固定 1080×1440、立绘 / 血条 / 技能冷却点 / 弹幕 / HUD / 结算遮罩）、`app/play`
 - 外壳（P2c）：`app/home`、`app/setup`、`app/session`（草稿与链接互转）、`content/modes`（模式模板）、`content/mutations` + `js/data/mutations-data.js`（异变数据与抽卡约束）
+- 技能（P3a）：`core/skill-registry`、`core/skill-primitives`（投射物 / 光束 / 范围 / 突进）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、`content/skills/reimu|marisa|sakuya`（阴阳玉 / 梦想封印 / 魔炮 / 投掷飞刀 / 时间停止）
 
 ## 目录
 
@@ -43,8 +44,8 @@ js/
   kernel.js       模块内核（define / require）
   manifest.js     模块清单（唯一加载顺序来源，测试与浏览器共用）
   platform/       平台层：脚本加载器、入口引导
-  core/           引擎核心：config / math / rng / events / match-descriptor
-  content/        内容层：角色、技能 schema、阵容、异变、模式
+  core/           引擎核心：config / math / rng / events / match-descriptor / game / ai / sim / 技能运行时（skill-registry / skill-primitives / skills）
+  content/        内容层：角色、技能 schema、阵容、异变、模式、skills/（各角色技能模板）
   data/           纯数据：characters-data.js / mutations-data.js
   render/         渲染层：fx（事件驱动的特效）/ renderer（Canvas 2D）
   audio/          音频层（待建）

@@ -1,5 +1,13 @@
 # Changelog
 
+## 未发布（P3a 技能系统切片，待验收）
+
+- 技能运行时：`core/skill-registry`（模板登记）、`core/skill-primitives`（投射物 / 光束 / 范围伤害 / 突进）、`core/skills`（按角色数据套模板、冷却与前摇、AI 施放、施放统计）
+- 首批 5 个技能：灵梦「阴阳玉」「梦想封印」、魔理沙「魔炮」、咲夜「投掷飞刀」「时间停止」（其余技能静默跳过）
+- 引擎：`core/game` 接入技能装配 / 每帧技能推进 / 投射物推进；`move` 模式不施放技能
+- 表现：`render/renderer` 绘制弹幕（太极玉 / 飞刀 / 光球）与血条下技能冷却点；`render/fx` 增加起手飘字环、光束、领域环、突进环
+- 测试：82 项全部通过（新增 `tests/skills.test.js` 7 项）
+
 ## v0.3.0 — 2027-01-01
 
 - P2b 最小渲染：`render/fx`、`render/renderer`（1080×1440 固定输出）、`app/play` 固定步进主循环、`tools/smoke-browser.js`

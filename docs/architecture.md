@@ -44,6 +44,21 @@ core               配置、数学、随机、事件、对阵描述、对局引�
 - 兼容旧格式 `?p1=a,b&p2=c,d`；`t=` 优先。
 - 引擎不设"2v2 总闸"，队伍数与每队人数由描述直接决定；是否只跑 1v1 属于页面 / 选人策略层。
 
+## 技能系统（P3 起）
+
+```
+core/skill-registry     id → 模板（纯登记，避免循环依赖）
+core/skill-primitives   招式原语：spawnProjectile / beam / areaDamage / dash / update
+core/skills             运行时：按 id 把角色数据套进模板（数据覆盖默认值）；冷却 / 前摇 / AI 施放
+content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya 已迁入 5 个技能）
+```
+
+- 模板只管逻辑（want / onCast / tick / start）与默认值，数值（cd / dmg / cast / range / hits / color）以 `js/data/characters-data.js` 为准；调数值不用改技能代码。
+- 没有模板的技能（尚未迁入）静默跳过，不报错；`enabled:false` 的技能不装配。
+- 施放规则：冷却走 `Skills.update`（每帧递减）；`want` 不过不消耗冷却；前摇期间被定身会冻结；每帧每单位最多起手一个技能；`mode=move` 不施放技能。
+- 技能内随机一律走 `ctx.game.rng`（逻辑随机流）；视觉（光束、飘字、环、粒子）全在 `render/fx` 订阅事件（`cast / beam / zone / dash`）后用视觉随机流画。
+- 投射物 / 冲刺是纯逻辑实体（不挂 Matter 刚体），每帧按 `ms` 比例移动并做圆碰撞 / 线段判定；命中统一走 `game.applyDamage`（技能归类进 `dmgStats.map`，`casts` 记释放次数）。
+
 ## 页面壳（多页面 + 共享草稿）
 
 只有一个默认入口 `index.html`（主界面）；模式不是按钮，而是 `content/modes` 里的一份配置模板。
@@ -83,7 +98,9 @@ play.html    对局      只认 URL 里的 MatchDescriptor（没带队伍时回�
 - **P2 核心切片**（无渲染完成 · v0.2.0）：`content/roster`、`core/game`（单位/物理/伤害/普攻/判胜/事件/统计）、`core/ai`（漫游+缠斗）、`core/sim` + `tools/sim.js`；固定种子可逐帧复现。
 - **P2b 最小渲染**（已实现 · 待验收）：`render/fx`（事件驱动特效，只用视觉随机流）、`render/renderer`（固定 1080×1440 输出、立绘/血条/HUD/结算）、`app/play`（固定步进 rAF 循环、R/点击重开、结算叠加层）、`play.html`、`tools/smoke-browser.js`（无依赖 CDP 冒烟，支持 `--pre` 注入）。
 - **P2c 多页面壳**（已实现 · 待验收）：`index.html` 主界面（模式卡片）、`setup.html` 阵容设置（`content/modes` 模板驱动）、`content/mutations` + 异变数据、`app/session`（草稿持久化与链接互转）；旧直链 `index.html?t=...` 自动转到 `play.html`。
-- **P3 内容迁入**：技能原语、38 个技能模板、异变三层钩子、N 队通用化。
+- **P3 内容迁入**（进行中 · P3a 已实现待验收）：
+  - P3a 技能运行时与原语：`core/skill-registry`、`core/skill-primitives`（投射物 / 光束 / 范围 / 突进）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、已迁入 5 个技能（灵梦 阴阳玉·梦想封印、魔理沙 魔炮、咲夜 投掷飞刀·时间停止）、渲染增加弹幕与技能冷却点、fx 增加光束 / 起手 / 领域特效。
+  - 之后：其余 33 个技能模板逐个迁入、异变三层钩子（`content/mutations` 数据已就绪，引擎消费待接）、N 队通用化收尾。
 - **P4 表现层**：渲染按层/实体拆分注册，音频、伤害统计、HUD、图鉴 / 编辑器 / 视频导出页（作为主界面次入口接入壳）。
 - **P5 视频管线**：视频导出模式（固定步进逐帧、离线音轨、批量、meta.json、版本化）。
 - **P6 性能与清理**：渲染热点优化、旧版对照验收、文档收尾。

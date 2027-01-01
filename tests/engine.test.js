@@ -65,22 +65,27 @@ module.exports = function (t, env) {
     assert.eq(ev.over[0].byTimeout, false);
     assert.eq(ev.deaths.length, 1);
     assert.eq(ev.deaths[0], loser);
-    assert.eq(ev.attacks, ev.damage.length, '每次出手恰好结算一次伤害');
-    assert.ok(ev.damage.length > 0);
 
-    /* 数值口径：灵梦普攻 20 / 魔理沙普攻 10；测试规则里暴击/浮动都关着 */
-    ev.damage.forEach(x => {
-      assert.eq(x.kind, 'hit');
+    /* 伤害分成普攻与技能两类：普攻每次出手一次、数值按角色口径 */
+    const hits = ev.damage.filter(x => x.kind === 'hit');
+    const skills = ev.damage.filter(x => x.kind === 'skill');
+    assert.eq(ev.attacks, hits.length, '普攻每次出手恰好结算一次伤害');
+    assert.ok(hits.length > 0);
+    assert.ok(skills.length > 0, 'P3 起 fight 模式应当放出技能');
+    hits.forEach(x => {
       assert.eq(x.crit, false);
       assert.eq(x.amount, x.team === 0 ? 20 : 10);
     });
 
-    /* 伤害统计与事件逐项对账 */
+    /* 伤害统计与事件逐项对账（普攻计入 basic，技能计入 map，total 为两者之和） */
     const c0 = ev.damage.filter(x => x.team === 0), c1 = ev.damage.filter(x => x.team === 1);
-    assert.eq(r.dmgStats[0].basic.n, c0.length);
-    assert.eq(r.dmgStats[1].basic.n, c1.length);
+    assert.eq(r.dmgStats[0].basic.n, hits.filter(x => x.team === 0).length);
+    assert.eq(r.dmgStats[1].basic.n, hits.filter(x => x.team === 1).length);
     assert.eq(r.dmgStats[0].total, c0.reduce((s, x) => s + x.amount, 0));
     assert.eq(r.dmgStats[1].total, c1.reduce((s, x) => s + x.amount, 0));
+    const skillSum = st => Object.keys(st.map).reduce((s, k) => s + st.map[k].dmg, 0);
+    assert.eq(skillSum(r.dmgStats[0]), skills.filter(x => x.team === 0).reduce((s, x) => s + x.amount, 0));
+    assert.eq(skillSum(r.dmgStats[1]), skills.filter(x => x.team === 1).reduce((s, x) => s + x.amount, 0));
     /* 败者受到的伤害 ≥ 其初始血量（最后一击可能溢出） */
     const taken = r.dmgStats[r.winner].total;
     assert.ok(taken >= (loser === 0 ? 1000 : 1000), '胜者总输出应打空败者血量');
@@ -96,12 +101,21 @@ module.exports = function (t, env) {
     assert.ok(r.ms >= 3000);
   });
 
-  t('mode skill：basic=false 的角色不普攻（魔理沙镜像互不伤害）', () => {
-    const r = Sim.runOne(desc('?t=marisa|marisa&mode=skill'), { seed: 1, rules: { timeLimit: 3000 } });
+  t('mode skill：basic=false 不普攻，但技能照放（伤害只来自 skill 类）', () => {
+    const bus = Events.create();
+    const dmg = [];
+    bus.on('damage', p => dmg.push({ kind: p.kind, team: p.src.team }));
+    const g = Game.create({ descriptor: desc('?t=marisa|marisa&mode=skill'), seed: 1, mode: 'skill', events: bus, rules: { timeLimit: 3000 } });
+    let n = 0;
+    while (g.state === 'fight' && n < 4000) { g.step(1000 / 60); n++; }
+    const r = g.result();
     assert.eq(r.byTimeout, true);
-    assert.deepEq(r.hp, [1000, 1000]);
-    assert.eq(r.dmgStats[0].total, 0);
-    assert.eq(r.dmgStats[1].total, 0);
+    assert.eq(r.dmgStats[0].basic.n, 0, 'mode=skill 下 basic 伤害必须为 0');
+    assert.eq(r.dmgStats[1].basic.n, 0);
+    assert.ok(dmg.length > 0, '技能应当造成伤害');
+    dmg.forEach(x => assert.eq(x.kind, 'skill'));
+    assert.ok(r.hp[0] < 1000 && r.hp[1] < 1000);
+    assert.ok(r.dmgStats[0].map['魔炮'] && r.dmgStats[0].map['魔炮'].dmg > 0, '魔炮应计入技能统计');
   });
 
   t('2v2：4 个单位、队名拼接、团灭判胜、只统计两队', () => {
