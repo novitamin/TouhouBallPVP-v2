@@ -5,14 +5,14 @@
  *   1. 解析 location.search → MatchDescriptor（?t= 多队 / ?mut= / ?seed= / ?mode=）
  *      链接没带队伍时，回退到上次 setup 保存的草稿（app/session）
  *   2. Game.create（不传 seed 时每局随机挑种子；传了 ?seed= 则每次重开同一局）
- *   3. 事件总线 → Fx 绑定（飘字/环/碎粒/屏震/结算）
- *   4. rAF 主循环：固定步长 1000/60 喂 Game.step，再绘制当前帧
- * 操作：R 重开；结算后底部出现「再来一局 / 调整阵容 / 回主界面」。
+ *   3. 事件总线 → Fx 绑定（飘字/环/碎粒/屏震/结算）+ audio 绑定（音效 / BGM）
+ *   4. rAF 主循环：固定步长 1000/60 喂 Game.step，再绘制当前帧；每帧 audio.sync(game) 判雨爱
+ * 操作：R 重开（audio.reset 硬切回原曲）；M 静音；结算后底部出现「再来一局 / 调整阵容 / 回主界面」。
  * 直接进对局（录制 / 脚本）：play.html?t=reimu|marisa&seed=1&mut=hp_double
  * ========================================================= */
 TBP.define('app/play',
-['core/config', 'core/rng', 'core/match-descriptor', 'core/events', 'core/game', 'render/renderer', 'render/fx', 'app/session'],
-function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
+['core/config', 'core/rng', 'core/match-descriptor', 'core/events', 'core/game', 'render/renderer', 'render/fx', 'audio', 'app/session'],
+function (C, RNG, MD, Events, Game, Renderer, Fx, Audio, Session) {
   'use strict';
 
   function readSearch() {
@@ -73,6 +73,8 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
     var game = null;
     var fx = null;
     var fatal = null;
+    var audio = Audio.create();          /* 首次交互由 player 自动 unlock；重开走 reset */
+    try { TBP.Audio = audio; } catch (e) {}
 
     function setStatus(state) {
       try {
@@ -98,6 +100,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
         : (fixedSeed !== null ? fixedSeed : RNG.newSeed());
 
       var bus = Events.create();
+      audio.unbind();
       try {
         game = Game.create({
           descriptor: descriptor,
@@ -109,6 +112,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
         fatal = err && err.message ? err.message : String(err);
         game = null;
         fx = null;
+        audio.reset();
         console.error('[TBP] 开局失败：' + fatal);
         setStatus('error');
         try { document.body.dataset.error = fatal; } catch (e) {}
@@ -124,10 +128,15 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
       fx = Fx.create();
       fx.bind(bus);
 
+      /* 音频：重开先硬切回常规曲开头并清空雨爱锁，再绑定本局事件 */
+      audio.reset();
+      audio.bind(bus, game);
+
       /* 调试入口：控制台里 TBP.app.game() 拿当前对局 */
       TBP.app = {
         game: function () { return game; },
         fx: function () { return fx; },
+        audio: function () { return audio; },
         renderer: renderer,
         restart: restart
       };
@@ -170,6 +179,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
       }
       if (acc > STEP * 5) acc = 0;
 
+      audio.sync(game);
       fx.update(dt);
       renderer.draw(game, fx);
       renderHud(false);
@@ -187,6 +197,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
     window.addEventListener('keydown', function (e) {
       if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) return;
       var k = (e.key || '').toLowerCase();
+      if (k === 'm') audio.toggleMute();
       if (k === 'r') restart();
     });
 

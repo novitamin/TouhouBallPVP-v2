@@ -75,6 +75,20 @@ content/skills/<角色>.js 各角色技能模板（19 个角色、38 个技能�
 - **暴乱神签**：`Entities.spawnSlip` 按 `delay → fly → hold` 排队，炸开那一帧回调技能自己的结算；档位表/概率全在数据 `slip`，三签同卦由技能在最后一张结算后判。
 - **境界波 / 废弃列车**：`Entities.spawnWave` 同心波纹 + 撞墙折回镜像弧（`hitMax` 限次）；`Entities.spawnGap` 纯视觉隙间；`Entities.spawnTrain` 矩形车体（沿行驶方向 `len`、横向 `hw`）撞中一次伤害并把目标 `trainPush` 钉在车头推到墙（期间 `stunned`、AI 不接管），松手后车继续飞出边界。
 
+## 音频层（P4 首批）
+
+```
+core/events ──► audio/plan（纯逻辑） ──► audio/player（Web Audio / <audio>）
+                    │                        ▲
+                    └─► audio/timeline       └─ audio/synth（缺文件 / 无音频环境回退合成音）
+```
+
+- `audio/table`：素材表（`assets/audio/` 6 个文件，`boom`/`ko` 共用 blast）、截断 `CLIP`、音量 `VOL`、雨爱阈值 `RAIN_ON=150 / RAIN_LOW_HP=500`、原版手动 `Sfx.boom` 的技能表 `BOOM_SKILLS`。
+- `audio/plan`：`planEvent(type,payload)` 纯函数映射（`damage→hit(crit)`、`cast→skill`、`skillFire→boom(仅 BOOM_SKILLS)`、`slam/erupt→boom`、`roundOver→ko + 音乐 win`；`attack/death` 不单独出声）；`hpState(game)` 按**各队满血占比 ×1000** 归一（只算真身、分身不计、死人保留分母）：`gap = 最高队 - 最低队`、`low = 最低队`；`createMusic()` 状态机：`gap>=150` 或 `low<500` 触发雨爱（同帧按 gap 记，单向锁到重开，记录 `rainWhy/rainTeam/rainAt`），`win()` 进结算锁，`reset()` 清锁回 `bgm`。2 队等人数/等血量时与原版 `teamScale` 公式逐值等价。
+- `audio/player`：沿用旧版两条路径：http(s) 走 `fetch + decodeAudioData`（buffer，精确截断 + 60ms 淡出，BGM 循环），`file://` 或失败走 `<audio>` 元素（音效 4 实例轮转 + 到点 pause，BGM 单元素）。BGM 三通道互斥：`bgm` 循环 / `rain`（雨爱，元素）/ `win`（元素，只播一遍不循环）；`bgm↔rain`、结算 `win` 0.6s 交叉淡变，`reset` 硬切回 `bgm` 第 0 秒。缺文件 / 无 `Audio`/`AudioContext` 一律静默降级，音效回退 `audio/synth`（旧版 Sfx 音色参数 + hit 45ms 节流），不抛错。`setMuted / setVolume / unlock（自动监听首次 pointerdown/keydown）/ capture / state`；`play.html` 中 M 键切换静音。
+- `audio/timeline`：离线音轨时间轴，给视频导出用。`createRecorder()` → `bind(bus)` → 每步 `sync(game)` → `finish(durationMs)` 输出纯数据 `{ version, engineVersion, stepMs, durationMs, events:[{seq,t,kind,sfx|music,...}], assets }`；`t` 取 `game.time`（ms），同帧按 `seq` 保序；不读系统时钟、不消耗逻辑随机。离线混音按 `t/1000` 排程：sfx 用素材 buffer，缺文件按 `synth.tonesFor` 合成或静音；music `switch`/`win` 按 `xfade` 交叉淡变。
+- 分层约定：`audio` 只订阅事件 / 只读 `game` 状态，不写对局数据、不消耗逻辑随机；`app/play` 每帧调 `audio.sync(game)`，重开调 `audio.reset()` 并重新绑定新局的 bus。
+
 ## 页面壳（多页面 + 共享草稿）
 
 只有一个默认入口 `index.html`（主界面）；模式不是按钮，而是 `content/modes` 里的一份配置模板。
