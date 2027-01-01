@@ -1,19 +1,33 @@
 /* =========================================================
- * js/app/game.js — 游戏页面入口（模块 app/game）
+ * js/app/play.js — 对局页（模块 app/play，入口页面 play.html）
  * ---------------------------------------------------------
  * 启动流程：
- *   1. 解析 location.search → MatchDescriptor（?t= 多队 / ?seed= 固定种子 / ?mode=）
+ *   1. 解析 location.search → MatchDescriptor（?t= 多队 / ?mut= / ?seed= / ?mode=）
+ *      链接没带队伍时，回退到上次 setup 保存的草稿（app/session）
  *   2. Game.create（不传 seed 时每局随机挑种子；传了 ?seed= 则每次重开同一局）
  *   3. 事件总线 → Fx 绑定（飘字/环/碎粒/屏震/结算）
  *   4. rAF 主循环：固定步长 1000/60 喂 Game.step，再绘制当前帧
- * 操作：R 重开；结算画面点击也可重开。
+ * 操作：R 重开；结算后底部出现「再来一局 / 调整阵容 / 回主界面」。
+ * 直接进对局（录制 / 脚本）：play.html?t=reimu|marisa&seed=1&mut=hp_double
  * ========================================================= */
-TBP.define('app/game', ['core/config', 'core/rng', 'core/match-descriptor', 'core/events', 'core/game', 'render/renderer', 'render/fx'],
-function (C, RNG, MD, Events, Game, Renderer, Fx) {
+TBP.define('app/play',
+['core/config', 'core/rng', 'core/match-descriptor', 'core/events', 'core/game', 'render/renderer', 'render/fx', 'app/session'],
+function (C, RNG, MD, Events, Game, Renderer, Fx, Session) {
   'use strict';
 
   function readSearch() {
     try { return String(window.location && window.location.search || ''); } catch (e) { return ''; }
+  }
+
+  /* 把当前对局 query 里的 mode= 去掉，拼回 setup 页的「调整阵容」链接 */
+  function setupHref(search, draft) {
+    var modeId = (draft && draft.mode) ? draft.mode : 'custom';
+    var extra = String(search || '').replace(/^\?/, '').split('&').filter(function (kv) {
+      if (!kv) return false;
+      var k = kv.split('=')[0];
+      return k !== 'mode' && k !== 'autostart';
+    }).join('&');
+    return 'setup.html?mode=' + encodeURIComponent(modeId) + (extra ? '&' + extra : '');
   }
 
   function boot() {
@@ -21,11 +35,22 @@ function (C, RNG, MD, Events, Game, Renderer, Fx) {
     if (!canvas) throw new Error('[TBP] 找不到 #game 画布');
 
     var renderer = Renderer.create(canvas);
-    var descriptor = MD.parseQuery(readSearch());
+    var search = readSearch();
+    var descriptor = MD.parseQuery(search);
+    var draft = null;
+    try { draft = Session.current(); } catch (e) { draft = null; }
+
+    if (!descriptor.teams.length && draft) {
+      descriptor = Session.toDescriptor(draft);
+    }
     if (descriptor.errors.length) {
       console.warn('[TBP] 链接参数有问题：' + descriptor.errors.join('；'));
     }
     var fixedSeed = descriptor.seed;     /* null = 每局随机；有值 = 每次重开同一局 */
+
+    var overEl = document.getElementById('over-actions');
+    var setupLink = document.getElementById('btn-setup');
+    if (setupLink) setupLink.setAttribute('href', setupHref(search, draft));
 
     var game = null;
     var fx = null;
@@ -42,6 +67,11 @@ function (C, RNG, MD, Events, Game, Renderer, Fx) {
           b.dataset.winner = String(game.winner);
         }
       } catch (e) {}
+    }
+
+    function syncOver() {
+      if (!overEl) return;
+      overEl.hidden = !(game && !fatal && game.state === 'over');
     }
 
     function start(seedOverride) {
@@ -65,6 +95,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx) {
         setStatus('error');
         try { document.body.dataset.error = fatal; } catch (e) {}
         renderer.drawFatal(fatal);
+        syncOver();
         return;
       }
       fatal = null;
@@ -85,6 +116,7 @@ function (C, RNG, MD, Events, Game, Renderer, Fx) {
 
       setStatus('ready');
       renderer.draw(game, fx);
+      syncOver();
     }
 
     function restart() {
@@ -125,25 +157,33 @@ function (C, RNG, MD, Events, Game, Renderer, Fx) {
       if (game.state !== lastState) {
         lastState = game.state;
         setStatus('running');
+        syncOver();
       }
 
       window.requestAnimationFrame(frame);
     }
 
     window.addEventListener('keydown', function (e) {
+      if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName || '')) return;
       var k = (e.key || '').toLowerCase();
       if (k === 'r') restart();
     });
 
-    window.addEventListener('pointerdown', function () {
+    /* 点击画面重开；点按钮 / 链接时不触发 */
+    window.addEventListener('pointerdown', function (e) {
+      var t = e.target;
+      if (t && t.closest && t.closest('a,button,#over-actions,#play-nav')) return;
       if (game && game.state === 'over') restart();
     });
+
+    var again = document.getElementById('btn-again');
+    if (again) again.addEventListener('click', function () { restart(); });
 
     /* 启动 */
     start();
     window.requestAnimationFrame(frame);
   }
 
-  boot();
+  if (typeof document !== 'undefined') boot();
   return {};
 });

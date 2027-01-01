@@ -8,17 +8,19 @@
  *   · 可选截图（.preview/ 目录，已被 git 忽略）
  *
  * 用法：
- *   node tools/smoke-browser.js                          # 打开 index.html?seed=1 等 4 秒
- *   node tools/smoke-browser.js --url "index.html?t=reimu,sakuya|marisa,remilia&seed=1"
+ *   node tools/smoke-browser.js                          # 打开 play.html?seed=1 等 4 秒
+ *   node tools/smoke-browser.js --url "play.html?t=reimu,sakuya|marisa,remilia&seed=1"
+ *   node tools/smoke-browser.js --url "index.html" --eval "document.querySelectorAll('.mode-card').length"
  *   node tools/smoke-browser.js --wait 6000 --shot .preview/game.png
  *   node tools/smoke-browser.js --eval "TBP.app.game().state" --json
  * 选项：
- *   --url <相对项目路径>   默认 index.html?seed=1（自动转 file:// 绝对路径）
+ *   --url <相对项目路径>   默认 play.html?seed=1（自动转 file:// 绝对路径）
  *   --wait <ms>          打开后等待的毫秒数（默认 4000）
  *   --shot <路径>        截图输出路径（默认 .preview/smoke.png）
  *   --no-shot            不截图
  *   --eval "<js>"        自定义求值表达式
  *   --json               以 JSON 打印求值结果
+ *   --pre "<js>"         在目标页面脚本执行前注入（种子 / localStorage 打桩）
  *   --chrome <路径>      指定浏览器（默认自动寻找 Chrome / Edge）
  * ========================================================= */
 'use strict';
@@ -32,13 +34,14 @@ const { pathToFileURL } = require('url');
 
 const ROOT = path.resolve(__dirname, '..');
 const opt = {
-  url: 'index.html?seed=1',
+  url: 'play.html?seed=1',
   wait: 4000,
   shot: '.preview/smoke.png',
   noShot: false,
   eval: '',
   json: false,
-  chrome: ''
+  chrome: '',
+  pre: ''
 };
 
 (function parse() {
@@ -52,8 +55,9 @@ const opt = {
       case '--eval': opt.eval = a[++i]; break;
       case '--json': opt.json = true; break;
       case '--chrome': opt.chrome = a[++i]; break;
+      case '--pre': opt.pre = a[++i]; break;
       case '-h': case '--help':
-        console.log('用法：node tools/smoke-browser.js [--url index.html?seed=1] [--wait 4000] [--shot .preview/smoke.png] [--eval "..."] [--json]');
+        console.log('用法：node tools/smoke-browser.js [--url play.html?seed=1] [--wait 4000] [--shot .preview/smoke.png] [--eval "..."] [--json]');
         process.exit(0);
         break;
       default: break;
@@ -110,7 +114,7 @@ async function main() {
     '--remote-debugging-port=' + port,
     '--user-data-dir=' + prof,
     '--window-size=1080,1440',
-    toUrl(opt.url)
+    'about:blank'
   ];
   const child = spawn(chrome, args, { stdio: 'ignore', windowsHide: true });
 
@@ -170,6 +174,12 @@ async function main() {
     await send('Runtime.enable');
     await send('Log.enable');
     await send('Page.enable');
+
+    /* --pre：在页面脚本执行前注入（例如给 localStorage 塞草稿、打桩） */
+    if (opt.pre) {
+      await send('Page.addScriptToEvaluateOnNewDocument', { source: opt.pre });
+    }
+    await send('Page.navigate', { url: toUrl(opt.url) });
 
     await sleep(opt.wait);
 

@@ -2,20 +2,37 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>TouhouBallPVP v2</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>东方弹球 PVP v2</title>
 <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
-  <div id="stage">
-    <canvas id="game" width="1080" height="1440"></canvas>
-  </div>
+<body class="page-home">
+  <main class="home">
+    <header class="home-hero">
+      <h1>东方弹球 PVP</h1>
+      <p>选择模式开始 · 阵容、异变与种子都在下一步设置</p>
+    </header>
 
-  <script src="vendor/matter.min.js"></script>
+    <section>
+      <h2 class="home-h2">模式</h2>
+      <div id="mode-list" class="mode-list"></div>
+    </section>
+
+    <section>
+      <h2 class="home-h2">更多</h2>
+      <div id="more-list" class="more-list"></div>
+    </section>
+
+    <footer class="home-foot">
+      <span id="home-meta"></span>
+    </footer>
+  </main>
+
   <script src="js/data/characters-data.js"></script>
+  <script src="js/data/mutations-data.js"></script>
   <script src="js/manifest.js"></script>
   <script src="js/kernel.js"></script>
-  <script>window.TBP_ENTRY = 'app/game';</script>
+  <script>window.TBP_ENTRY = 'app/home';</script>
   <script src="js/platform/loader.js"></script>
 </body>
 </html>

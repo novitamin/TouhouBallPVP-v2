@@ -16,10 +16,15 @@ window.TBP_MANIFEST = [
   'js/content/skill-schema.js',
   'js/content/characters.js',
   'js/content/roster.js',
+  'js/content/mutations.js',
+  'js/content/modes.js',
   'js/core/ai.js',
   'js/core/game.js',
   'js/core/sim.js',
   'js/render/fx.js',
   'js/render/renderer.js',
-  'js/app/game.js'
+  'js/app/session.js',
+  'js/app/home.js',
+  'js/app/setup.js',
+  'js/app/play.js'
 ];

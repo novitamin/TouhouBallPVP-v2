@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>阵容设置 · 东方弹球 PVP v2</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-setup">
+  <header class="bar">
+    <a class="bar-back" href="index.html">← 主界面</a>
+    <div class="bar-title">
+      <h1 id="mode-name">阵容设置</h1>
+      <span id="mode-desc"></span>
+    </div>
+  </header>
+
+  <main class="setup">
+    <p id="mode-notice" class="notice" hidden></p>
+
+    <section class="panel">
+      <h2>赛制</h2>
+      <div class="format-row">
+        <label class="field">队伍数<select id="team-count"></select></label>
+        <label class="field">每队人数<select id="size-count"></select></label>
+        <span id="format-name" class="format-name"></span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>队伍与角色</h2>
+        <div class="panel-actions">
+          <button id="roll-all" type="button">全部随机</button>
+          <button id="reset" type="button">恢复默认</button>
+        </div>
+      </div>
+      <div id="teams" class="teams"></div>
+    </section>
+
+    <section class="panel" id="mut-panel">
+      <div class="panel-head">
+        <h2>异变</h2>
+        <label class="field">本局数量<select id="mut-count"></select></label>
+        <button id="roll-mut" type="button">随机异变</button>
+      </div>
+      <div id="mut-cards" class="mut-cards"></div>
+      <p id="mut-warn" class="warn" hidden></p>
+    </section>
+
+    <section class="panel">
+      <h2>种子</h2>
+      <label class="field">种子<input id="seed" type="number" min="0" step="1" placeholder="留空 = 每局随机"></label>
+      <p class="hint">固定种子后，同一阵容每次重开都是同一局；留空则每次随机挑一个种子。</p>
+    </section>
+  </main>
+
+  <footer class="dock">
+    <code id="play-url" class="url"></code>
+    <button id="copy-url" type="button">复制</button>
+    <a id="start" class="primary" href="play.html">开始对战</a>
+  </footer>
+
+  <script src="js/data/characters-data.js"></script>
+  <script src="js/data/mutations-data.js"></script>
+  <script src="js/manifest.js"></script>
+  <script src="js/kernel.js"></script>
+  <script>window.TBP_ENTRY = 'app/setup';</script>
+  <script src="js/platform/loader.js"></script>
+</body>
+</html>

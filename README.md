@@ -6,23 +6,35 @@
 
 ## 当前状态
 
-Phase 0–2 已完成（v0.2.0 已推送）；当前待验收：**P2b 最小渲染与浏览器入口**。
+Phase 0–2 已完成（v0.2.0 已推送）；当前待验收：**P2b 最小渲染** + **P2c 多页面壳**。
 
-**现在可以打开浏览器看对局了（无技能版）**：
-- 双击 `index.html`（或起本地静态服务）打开游戏页
-- 默认 1v1（reimu vs marisa）；链接参数：`?t=reimu,sakuya|marisa,remilia`（多队多人）、`?seed=1`（固定种子，重开复现同一局）、`?mode=move|skill|fight`
-- 操作：`R` 重开；结算画面点击也可重开
+### 页面与流程
+
+```
+index.html   主界面（模式卡片：快速对战 / 自定义对战 / 随机大乱斗 / 视频导出[占位]）
+   ↓
+setup.html   阵容设置（赛制 → 队伍与角色 → 异变 → 种子 → 开始对战）
+   ↓
+play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / 调整阵容 / 回主界面）
+```
+
+- 双击 `index.html` 即主界面；没有 `?seed=` 时每局随机换种子，固定种子则每次重开同一局
+- 直接进对局（录制 / 脚本）：`play.html?t=reimu|marisa&seed=1&mut=hp_double`
+- 旧直链兼容：`index.html?t=reimu|marisa&seed=1` 会自动转到 `play.html`
+- 选人链接可带入：`setup.html?mode=custom&t=reimu,sakuya|marisa,remilia&mut=hp_double&seed=7`
+- 选人草稿存在 localStorage（`tbp.v2.draft`），刷新 / 回到 setup 不丢；模式模板定义在 `js/content/modes.js`
 - 命令行无渲染跑局：`node tools/sim.js`
-- 浏览器自动冒烟：`node tools/smoke-browser.js`（可加 `--url` / `--wait` / `--shot` / `--eval`）
-- 测试：`node tests/run.js`（58 项）
+- 浏览器自动冒烟：`node tools/smoke-browser.js`（`--url` / `--wait` / `--shot` / `--eval` / `--pre`）
+- 测试：`node tests/run.js`（75 项）
+
+> 尚未实现：技能释放（P3）、异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
 
 已完成模块：
 
 - 地基（P0/P1）：模块内核、manifest、配置 / 数学 / 随机（逻辑流与视觉流分离）/ 事件 / 对阵描述、技能 schema 单源（38 技能）、角色校验
 - 引擎（P2）：`content/roster`、`core/game`（任意队伍数、物理、伤害、普攻、判胜、统计、事件）、`core/ai`、`core/sim`
-- 表现与入口（P2b）：`render/fx`（飘字 / 冲击环 / 碎粒 / 屏震 / 结算）、`render/renderer`（固定 1080×1440、立绘 / 血条 / HUD / 结算遮罩）、`app/game`（固定步进主循环）
-
-> 尚未实现：技能释放（P3）、异变、音频、编辑器 / 抽取 / 图鉴页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
+- 表现与入口（P2b）：`render/fx`（飘字 / 冲击环 / 碎粒 / 屏震 / 结算）、`render/renderer`（固定 1080×1440、立绘 / 血条 / HUD / 结算遮罩）、`app/play`
+- 外壳（P2c）：`app/home`、`app/setup`、`app/session`（草稿与链接互转）、`content/modes`（模式模板）、`content/mutations` + `js/data/mutations-data.js`（异变数据与抽卡约束）
 
 ## 目录
 
@@ -32,18 +44,20 @@ js/
   manifest.js     模块清单（唯一加载顺序来源，测试与浏览器共用）
   platform/       平台层：脚本加载器、入口引导
   core/           引擎核心：config / math / rng / events / match-descriptor
-  content/        内容层：角色、技能 schema、异变、技能注册表（逐步迁入）
-  data/           纯数据：characters-data.js 等
+  content/        内容层：角色、技能 schema、阵容、异变、模式
+  data/           纯数据：characters-data.js / mutations-data.js
   render/         渲染层：fx（事件驱动的特效）/ renderer（Canvas 2D）
   audio/          音频层（待建）
-  app/            页面入口逻辑：game（游戏页主循环）
+  app/            页面与外壳：session（草稿）/ home（主界面）/ setup（阵容设置）/ play（对局）
 assets/
   chara/          角色立绘（已入库）
   audio/          音频素材（不入库，本地自备）
 tests/            Node 测试（零依赖，vm 沙箱加载 manifest）
 docs/             架构与路线文档
 tools/            命令行工具：sim（无渲染跑局）/ smoke-browser（浏览器冒烟）/ sandbox（Node 沙箱）
-index.html        游戏页入口（P2b）
+index.html        主界面入口
+setup.html        阵容设置入口
+play.html         对局入口
 css/              页面样式
 ```
 

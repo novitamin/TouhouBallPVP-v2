@@ -33,7 +33,10 @@ function createEnv(opt) {
 
   load('js/kernel.js');
   load('js/manifest.js');
-  if (!opt.noData) load('js/data/characters-data.js');
+  if (!opt.noData) {
+    load('js/data/characters-data.js');
+    load('js/data/mutations-data.js');
+  }
   if (opt.characters) sandbox.CHARACTERS = opt.characters;
   sandbox.Matter = require(path.join(ROOT, 'vendor/matter.min.js'));
   (sandbox.TBP_MANIFEST || []).forEach(load);

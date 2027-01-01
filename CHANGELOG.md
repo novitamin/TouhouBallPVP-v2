@@ -1,5 +1,17 @@
 # Changelog
 
+## 未发布（P2b + P2c，待验收）
+
+- P2b 最小渲染：`render/fx`、`render/renderer`（1080×1440 固定输出）、`app/play` 固定步进主循环、`tools/smoke-browser.js`
+- P2c 多页面壳：
+  - `index.html` 主界面（模式卡片 + 次入口占位）、`setup.html` 阵容设置、`play.html` 对局
+  - `content/modes` 模式模板（快速对战 / 自定义对战 / 随机大乱斗 / 视频导出占位）
+  - `content/mutations` + `js/data/mutations-data.js` 异变接入（抽卡互斥、同组提示）
+  - `app/session` 草稿会话（localStorage + URL 互转），`app/home`、`app/setup`
+  - 旧直链 `index.html?t=...&seed=` 自动转到 `play.html`
+  - `tools/smoke-browser.js` 支持 `--pre` 注入，默认地址改为 `play.html?seed=1`
+  - 测试：75 项全部通过
+
 ## v0.2.0 — 2026-01-01
 
 P2 完成（验收通过）：确定性对局引擎（无渲染）。

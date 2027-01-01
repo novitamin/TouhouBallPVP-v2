@@ -44,6 +44,27 @@ core               配置、数学、随机、事件、对阵描述、对局引�
 - 兼容旧格式 `?p1=a,b&p2=c,d`；`t=` 优先。
 - 引擎不设"2v2 总闸"，队伍数与每队人数由描述直接决定；是否只跑 1v1 属于页面 / 选人策略层。
 
+## 页面壳（多页面 + 共享草稿）
+
+只有一个默认入口 `index.html`（主界面）；模式不是按钮，而是 `content/modes` 里的一份配置模板。
+页面之间不共享 JS 内存，靠 `app/session` 的草稿（localStorage `tbp.v2.draft`）+ URL 参数传状态。
+
+```
+index.html   主界面    模式卡片（可用 → setup.html?mode=<id>；未开放置灰占位）+ 次入口（占位）
+   │         兜底：带 ?t= / ?p1= / ?seed= / ?mode= / ?mut= 打开时 → replace 到 play.html（旧直链 / 脚本链接）
+   ▼
+setup.html   阵容设置  所有模式共用：赛制 → 队伍与角色 → 异变 → 种子 → 启动链接；由 mode 模板控制显示与锁定
+   │         链接可带入配置：setup.html?mode=custom&t=...&mut=...&seed=...
+   ▼
+play.html    对局      只认 URL 里的 MatchDescriptor（没带队伍时回退到草稿）；固定步进 rAF，结算叠加层三按钮
+                       直接进对局：play.html?t=reimu|marisa&seed=1&mut=hp_double（录制 / 脚本入口）
+```
+
+- 模式模板字段：`teamOptions / sizeOptions / defaultTeams / defaultSize / fill('default'|'random') / muts{min,max,def} / rerollCell / rerollAll / available`。
+- 加新玩法通常只需在 `content/modes` 加一条；要新界面才在 `app/` 加一个屏幕并在主界面放卡片。
+- 异变数据已接入（`content/mutations` + `js/data/mutations-data.js`）用于选人页抽卡与互斥提示；**引擎消费异变在 P3 接入**。
+- 画面上的"开始对战"按钮只是跳 `play.html?<草稿生成的 query>`，分享链接 / 固定种子 / 后续视频导出都复用同一份描述。
+
 ## 目录职责
 
 | 目录 | 负责 | 禁止 |
@@ -53,15 +74,16 @@ core               配置、数学、随机、事件、对阵描述、对局引�
 | `js/render/` | 画布绘制、固定输出分辨率、实体绘制注册表 | 修改对局状态、消耗逻辑随机 |
 | `js/audio/` | 音效/BGM 播放、离线混音事件时间轴 | 影响对局 |
 | `js/platform/` | 脚本加载、页面引导、存储、输入 | 承载玩法规则 |
-| `js/app/` | 各页面入口（游戏、选人调参、图鉴、抽取、视频导出） | 复制核心逻辑 |
+| `js/app/` | 各页面入口与外壳（`session` 草稿、`home` 主界面、`setup` 阵容设置、`play` 对局），以后的图鉴 / 编辑器 / 导出也放这里 | 复制核心逻辑 |
 
 ## 重写路线（与旧版并存，逐阶段验收）
 
 - **P0 地基**（完成 · v0.1.0）：仓库、忽略规则、内核、manifest、测试骨架、架构文档。
 - **P1 数据单源**（完成 · v0.1.0）：技能 schema（默认值 + 编辑器字段 + 校验合一，38 个技能）、角色加载校验、MatchDescriptor。
 - **P2 核心切片**（无渲染完成 · v0.2.0）：`content/roster`、`core/game`（单位/物理/伤害/普攻/判胜/事件/统计）、`core/ai`（漫游+缠斗）、`core/sim` + `tools/sim.js`；固定种子可逐帧复现。
-- **P2b 最小渲染**（已实现 · 待验收）：`render/fx`（事件驱动特效，只用视觉随机流）、`render/renderer`（固定 1080×1440 输出、立绘/血条/HUD/结算）、`app/game`（固定步进 rAF 循环、R/点击重开）、`index.html`、`tools/smoke-browser.js`（无依赖 CDP 冒烟）。
+- **P2b 最小渲染**（已实现 · 待验收）：`render/fx`（事件驱动特效，只用视觉随机流）、`render/renderer`（固定 1080×1440 输出、立绘/血条/HUD/结算）、`app/play`（固定步进 rAF 循环、R/点击重开、结算叠加层）、`play.html`、`tools/smoke-browser.js`（无依赖 CDP 冒烟，支持 `--pre` 注入）。
+- **P2c 多页面壳**（已实现 · 待验收）：`index.html` 主界面（模式卡片）、`setup.html` 阵容设置（`content/modes` 模板驱动）、`content/mutations` + 异变数据、`app/session`（草稿持久化与链接互转）；旧直链 `index.html?t=...` 自动转到 `play.html`。
 - **P3 内容迁入**：技能原语、38 个技能模板、异变三层钩子、N 队通用化。
-- **P4 表现层**：渲染按层/实体拆分注册，音频、伤害统计、HUD、图鉴/编辑器/抽取页。
+- **P4 表现层**：渲染按层/实体拆分注册，音频、伤害统计、HUD、图鉴 / 编辑器 / 视频导出页（作为主界面次入口接入壳）。
 - **P5 视频管线**：视频导出模式（固定步进逐帧、离线音轨、批量、meta.json、版本化）。
 - **P6 性能与清理**：渲染热点优化、旧版对照验收、文档收尾。
