@@ -26,6 +26,8 @@ window.TBP_MANIFEST = [
   'js/content/skills/remilia.js',
   'js/content/skills/youmu.js',
   'js/content/skills/koishi.js',
+  'js/content/skills/yuyuko.js',
+  'js/content/skills/eirin.js',
   'js/core/skills.js',
   'js/core/ai.js',
   'js/core/game.js',

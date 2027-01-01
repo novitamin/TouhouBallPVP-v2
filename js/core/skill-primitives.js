@@ -308,6 +308,112 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     }
   }
 
+  /* ---------- 延时区域轰炸（流星雨等）：delay 到点后在半径内结算伤害 ---------- */
+  function spawnAoe(g, opt) {
+    if (!g.aoes) g.aoes = [];
+    var a = {
+      owner: opt.owner || null,
+      team: opt.team !== undefined ? opt.team : (opt.owner ? opt.owner.team : -1),
+      skill: opt.skill || null,
+      x: opt.x, y: opt.y,
+      r: opt.r || 100,
+      dmg: opt.dmg || 0,
+      color: opt.color || '#ffffff',
+      dmgColor: opt.dmgColor || null,
+      delay: opt.delay || 0,
+      knock: opt.knock || 0,
+      status: opt.status ? JSON.parse(JSON.stringify(opt.status)) : null,
+      hitstop: opt.hitstop === undefined ? 55 : opt.hitstop,
+      dead: false
+    };
+    g.aoes.push(a);
+    return a;
+  }
+
+  function updateAoes(g, ms) {
+    var list = g.aoes;
+    if (!list || !list.length) return;
+    if (g.tstopActive && g.tstopActive().length > 0) return;   /* 时停冻结 */
+
+    for (var i = list.length - 1; i >= 0; i--) {
+      var a = list[i];
+      a.delay -= ms;
+      if (a.delay > 0) continue;
+
+      for (var j = 0; j < g.units.length; j++) {
+        var u = g.units[j];
+        if (u.dead || u.team === a.team) continue;
+        if (U.dist(u.body.position, { x: a.x, y: a.y }) > a.r + u.def.radius) continue;
+        g.applyDamage(a.owner, u, a.dmg, {
+          kind: 'skill', skill: a.skill, color: a.color, dmgColor: a.dmgColor,
+          knock: a.knock, hitstop: a.hitstop
+        });
+        if (!u.dead && a.status) g.addStatus(u, JSON.parse(JSON.stringify(a.status)));
+      }
+      g.bus.emit('aoe', { game: g, x: a.x, y: a.y, radius: a.r, color: a.color, skill: a.skill || null });
+      list.splice(i, 1);
+    }
+  }
+
+  /* ---------- 锁定刀光（十字斩）：中心随目标移动，延时后沿臂线结算一段伤害 ---------- */
+  function spawnSlash(g, opt) {
+    if (!g.slashes) g.slashes = [];
+    var s = {
+      owner: opt.owner || null,
+      team: opt.team !== undefined ? opt.team : (opt.owner ? opt.owner.team : -1),
+      skill: opt.skill || null,
+      target: opt.target || null,
+      x: opt.x, y: opt.y,
+      ang: opt.ang || 0,
+      delay: opt.delay || 0,
+      t: 0,
+      fired: false,
+      dmg: opt.dmg || 0,
+      halfLen: opt.halfLen || 300,
+      width: opt.width || 80,
+      color: opt.color || '#ffffff',
+      dmgColor: opt.dmgColor || null,
+      knock: opt.knock || 0
+    };
+    g.slashes.push(s);
+    return s;
+  }
+
+  function updateSlashes(g, ms) {
+    var list = g.slashes;
+    if (!list || !list.length) return;
+    if (g.tstopActive && g.tstopActive().length > 0) return;   /* 时停冻结 */
+
+    for (var i = list.length - 1; i >= 0; i--) {
+      var s = list[i];
+      if (s.target && !s.target.dead) {
+        s.x = s.target.body.position.x;
+        s.y = s.target.body.position.y;
+      }
+      s.t += ms;
+      if (s.fired || s.t < s.delay) continue;
+      s.fired = true;
+
+      var dx = Math.cos(s.ang), dy = Math.sin(s.ang);
+      var p1 = { x: s.x - dx * s.halfLen, y: s.y - dy * s.halfLen };
+      var p2 = { x: s.x + dx * s.halfLen, y: s.y + dy * s.halfLen };
+      for (var j = 0; j < g.units.length; j++) {
+        var u = g.units[j];
+        if (u.dead || u.team === s.team) continue;
+        if (U.segDist(u.body.position, p1, p2) > s.width / 2 + u.def.radius) continue;
+        g.applyDamage(s.owner, u, s.dmg, {
+          kind: 'skill', skill: s.skill, color: s.color, dmgColor: s.dmgColor,
+          knock: s.knock, hitstop: 60
+        });
+      }
+      g.bus.emit('slash', {
+        game: g, x: s.x, y: s.y, ang: s.ang,
+        halfLen: s.halfLen, width: s.width, color: s.color
+      });
+      list.splice(i, 1);
+    }
+  }
+
   /* ---------- 地底蔷薇：非唯一边界（每次施放一朵，可多朵共存） ----------
      用户口径：逐朵独立约束（按施放顺序依次推回），伤害冷却全场共享（单位只记一个 roseCd）。
      每朵：圆内/外两侧都拦（按单位当前在圈内还是圈外保持该侧）；
@@ -407,6 +513,8 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     updateDashes(g, ms);
     updateProjectiles(g, ms);
     updateMists(g, ms);
+    updateAoes(g, ms);
+    updateSlashes(g, ms);
   }
 
   /* 物理步进之后调用：边界类修正（蔷薇）必须放在引擎算完位置之后 */
@@ -422,6 +530,8 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     spawnMist: spawnMist,
     spawnRose: spawnRose,
     roseRadiusAt: roseRadiusAt,
+    spawnAoe: spawnAoe,
+    spawnSlash: spawnSlash,
     update: update,
     postUpdate: postUpdate
   };

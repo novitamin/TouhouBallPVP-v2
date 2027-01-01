@@ -31,4 +31,41 @@ function (Registry, Prims, U) {
       });
     }
   });
+
+  /* --- 十字斩：锁定敌人，红刀先落、白刀随后，各结算一段伤害 --- */
+  Registry.register({
+    id: 'cross_slash',
+    name: '十字斩',
+    desc: '锁定敌人，切出红色、白色两道十字交叉的刀光，每刀一段伤害',
+    cd: 10000,
+    cast: 300,
+    range: 700,
+    dmg: 60,
+    hits: 2,
+    armLen: 320,            /* 刀光半长 */
+    slashWidth: 96,         /* 刀光判定宽度 */
+    slashGap: 170,          /* 红刀与白刀间隔 ms */
+    slashLife: 340,
+    knock: 8,
+    color: '#ff4d5e',
+    want: function (u, ctx) { return ctx.d < this.range; },
+    start: function (u, ctx) {
+      var g = ctx.game;
+      var t = ctx.target;
+      if (!t || t.dead) return;
+      var self = this;
+      /* 红刀纵切先落（delay 0），白刀横切随后（slashGap）；中心锁定目标跟着走 */
+      [[Math.PI / 2, 0, this.color], [0, this.slashGap, '#f2f6ff']].forEach(function (cfg) {
+        Prims.spawnSlash(g, {
+          owner: u, team: u.team, skill: self, target: t,
+          x: t.body.position.x, y: t.body.position.y,
+          ang: cfg[0], delay: cfg[1],
+          dmg: self.dmg,
+          halfLen: self.armLen, width: self.slashWidth,
+          color: cfg[2], dmgColor: self.dmgColor,
+          knock: self.knock || 8
+        });
+      });
+    }
+  });
 });

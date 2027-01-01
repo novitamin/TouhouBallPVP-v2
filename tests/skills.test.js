@@ -26,9 +26,9 @@ module.exports = function (t, env) {
   }
   const STEP = 1000 / 60;
 
-  t('模板注册：已迁入 9 个技能，未迁入的静默跳过', () => {
-    assert.deepEq(Registry.ids(), ['dream_seal', 'knife', 'master_spark', 'red_mist', 'spear',
-      'subterranean_rose', 'time_stop', 'yin_yang', 'youmu_rush']);
+  t('模板注册：已迁入 13 个技能，未迁入的静默跳过', () => {
+    assert.deepEq(Registry.ids(), ['cross_slash', 'death_shot', 'dream_seal', 'eirin_arrow', 'knife',
+      'master_spark', 'meteor', 'red_mist', 'spear', 'subterranean_rose', 'time_stop', 'yin_yang', 'youmu_rush']);
     const g = Game.create({ descriptor: desc('?t=reimu|sakuya'), seed: 1, mode: 'move' });
     assert.deepEq(g.units[0].skills.map(s => s.id), ['yin_yang', 'dream_seal']);
     assert.deepEq(g.units[1].skills.map(s => s.id), ['time_stop', 'knife']);
@@ -42,7 +42,7 @@ module.exports = function (t, env) {
 
     /* 魔理沙的 meteor 还没模板：不装、不报错；爱丽丝技能都未迁入 → 空数组 */
     const gm = Game.create({ descriptor: desc('?t=marisa|alice'), seed: 1, mode: 'move' });
-    assert.deepEq(gm.units[0].skills.map(s => s.id), ['master_spark']);
+    assert.deepEq(gm.units[0].skills.map(s => s.id), ['master_spark', 'meteor']);
     assert.deepEq(gm.units[1].skills, []);
   });
 
@@ -378,6 +378,105 @@ module.exports = function (t, env) {
     g.time = now + 6000;
     Prims.postUpdate(g, STEP);
     assert.eq(g.roses.length, 0, '枯萎后实例移除');
+  });
+
+  t('流星雨：延时落点范围伤害并附带减速', () => {
+    const g = Game.create({ descriptor: desc('?t=marisa|reimu'), seed: 31, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 600, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const mt = u.skills.find(s => s.id === 'meteor');
+    mt.cd = 0;
+
+    Skills.cast(g, u, mt);
+    for (let i = 0; i < 60 && g.aoes.length === 0; i++) g.step(STEP);
+    assert.eq(g.aoes.length, mt.def.hits, '应生成 hits 个延时落点');
+    assert.ok(g.aoes.every(a => a.delay > 0), '落点先预告、延时爆炸');
+    assert.ok(g.aoes.every(a => a.r >= 85 && a.r <= 130));
+
+    const foeHp0 = foe.hp;
+    for (let i = 0; i < 300 && g.aoes.length > 0; i++) g.step(STEP);
+    assert.eq(g.aoes.length, 0, '全部落点应爆炸完');
+    assert.ok(foe.hp < foeHp0, '对手应在范围内吃到伤害');
+    const st = g.dmgStats[0].map['流星雨'];
+    assert.ok(st && st.n >= 1, '伤害计入流星雨');
+    assert.eq(st.dmg, st.n * mt.def.dmg, '每颗伤害 = 数据 dmg');
+    assert.ok(foe.status.some(s => s.id === 'slow' && s.spdMul === 0.55), '命中后附带减速');
+  });
+
+  t('十字斩：红白两刀锁定目标，先后各命中一次', () => {
+    const g = Game.create({ descriptor: desc('?t=youmu|reimu'), seed: 37, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 620, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const cs = u.skills.find(s => s.id === 'cross_slash');
+    cs.cd = 0;
+    const slashes = [];
+    g.bus.on('slash', p => slashes.push(p));
+
+    Skills.cast(g, u, cs);
+    let secondArmed = false;
+    for (let i = 0; i < 400 && foe.hp > 1000 - cs.def.dmg * 2; i++) {
+      g.step(STEP);
+      if (g.slashes.some(s => s.delay === cs.def.slashGap)) secondArmed = true;
+    }
+    assert.ok(secondArmed, '第二刀带间隔延时');
+    assert.eq(slashes.length, 2, '两刀都落地');
+    assert.eq(slashes[0].color, cs.def.color, '第一刀红');
+    assert.eq(slashes[1].ang, 0, '第二刀横切');
+    assert.eq(1000 - foe.hp, cs.def.dmg * 2, '两刀各命中一次');
+    assert.eq(g.dmgStats[0].map['十字斩'].n, 2);
+  });
+
+  t('死枪：散射光束与追踪蝶弹都能命中，分别按 dmg / dmg2 结算', () => {
+    const bus = Events.create();
+    const dmg = [];
+    bus.on('damage', p => dmg.push({ name: p.opt && p.opt.skill && p.opt.skill.name, amount: p.amount, kind: p.kind }));
+    const g = Game.create({ descriptor: desc('?t=yuyuko|reimu'), seed: 41, mode: 'move', events: bus });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 700, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const ds = u.skills.find(s => s.id === 'death_shot');
+    ds.cd = 0;
+
+    Skills.cast(g, u, ds);
+    for (let i = 0; i < 80 && g.projectiles.length === 0; i++) g.step(STEP);
+    const bfs = g.projectiles.filter(p => p.style === 'butterfly');
+    assert.eq(bfs.length, ds.def.hits2, '蝶弹数量 = 数据 hits2');
+    assert.ok(bfs.every(p => p.homing > 0), '蝶弹带追踪');
+
+    for (let i = 0; i < 900 && g.projectiles.length > 0; i++) g.step(STEP);
+    const beamsHit = dmg.filter(x => x.name === '死枪' && x.amount === ds.def.dmg).length;
+    const bfsHit = dmg.filter(x => x.name === '死枪' && x.amount === ds.def.dmg2).length;
+    assert.ok(beamsHit >= 1, '至少中心光束命中');
+    assert.ok(bfsHit >= 1, '至少一只蝶弹命中');
+    assert.eq(foe.hp, 1000 - (beamsHit * ds.def.dmg + bfsHit * ds.def.dmg2));
+  });
+
+  t('弓与箭：三支散射箭张角正确，命中按数据伤害结算', () => {
+    const g = Game.create({ descriptor: desc('?t=eirin|reimu'), seed: 43, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 620, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const ea = u.skills.find(s => s.id === 'eirin_arrow');
+    ea.cd = 0;
+
+    Skills.cast(g, u, ea);
+    for (let i = 0; i < 80 && g.projectiles.length === 0; i++) g.step(STEP);
+    const arrows = g.projectiles.filter(p => p.style === 'arrow');
+    assert.eq(arrows.length, ea.def.hits, '三支箭');
+    const angs = arrows.map(p => Math.atan2(p.vy, p.vx)).sort((a, b) => a - b);
+    assert.ok(Math.abs((angs[2] - angs[0]) - ea.def.spread * Math.PI / 180) < 1e-6, '总张角 = spread');
+
+    for (let i = 0; i < 200 && g.projectiles.length > 0; i++) g.step(STEP);
+    const st = g.dmgStats[0].map['弓与箭'];
+    assert.ok(st && st.n >= 1, '至少中间一箭命中');
+    assert.eq(1000 - foe.hp, st.dmg);
+    assert.eq(st.dmg, st.n * ea.def.dmg);
   });
 
   t('move 模式只走位：不自动施放、不产生技能伤害', () => {

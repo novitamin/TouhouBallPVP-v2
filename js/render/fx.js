@@ -11,7 +11,7 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
   var V = RNG.visual;
 
   function create() {
-    var popups = [], rings = [], parts = [], beams = [], shake = 0, over = null;
+    var popups = [], rings = [], parts = [], beams = [], slashes = [], shake = 0, over = null;
 
     function bind(bus) {
       bus.on('damage', function (p) {
@@ -124,6 +124,25 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
           t: 0, life: 240, color: p.color || '#ffffff', width: 8
         });
       });
+
+      /* 范围轰炸落地（流星雨等）：一圈冲击波 */
+      bus.on('aoe', function (p) {
+        rings.push({
+          x: p.x, y: p.y, r0: 20, r1: p.radius || 100,
+          t: 0, life: 360, color: p.color || '#ffb347', width: 12
+        });
+        shake = Math.max(shake, 9);
+      });
+
+      /* 刀光（十字斩）：中心 + 角度 + 半长 + 宽度 */
+      bus.on('slash', function (p) {
+        slashes.push({
+          x: p.x, y: p.y, ang: p.ang || 0,
+          halfLen: p.halfLen || 300, width: p.width || 80,
+          color: p.color || '#ffffff', t: 0, life: 280
+        });
+        shake = Math.max(shake, 7);
+      });
     }
 
     function update(dt) {
@@ -139,6 +158,10 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
       for (i = beams.length - 1; i >= 0; i--) {
         beams[i].t += dt;
         if (beams[i].t >= beams[i].life) beams.splice(i, 1);
+      }
+      for (i = slashes.length - 1; i >= 0; i--) {
+        slashes[i].t += dt;
+        if (slashes[i].t >= slashes[i].life) slashes.splice(i, 1);
       }
       for (i = parts.length - 1; i >= 0; i--) {
         var q = parts[i];
@@ -194,6 +217,28 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
         ctx.stroke();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = Math.max(4, b.width * 0.28 * (1 - bk * 0.6));
+        ctx.stroke();
+        ctx.restore();
+      }
+      for (i = 0; i < slashes.length; i++) {
+        var sl = slashes[i];
+        var sk = sl.t / sl.life;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - sk);
+        ctx.translate(sl.x, sl.y);
+        ctx.rotate(sl.ang);
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = sl.color;
+        ctx.lineWidth = sl.width * (1 - sk * 0.5);
+        ctx.beginPath();
+        ctx.moveTo(-sl.halfLen, 0);
+        ctx.lineTo(sl.halfLen, 0);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(3, sl.width * 0.22 * (1 - sk * 0.5));
+        ctx.beginPath();
+        ctx.moveTo(-sl.halfLen, 0);
+        ctx.lineTo(sl.halfLen, 0);
         ctx.stroke();
         ctx.restore();
       }

@@ -305,6 +305,32 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
           ctx.closePath();
           ctx.fill();
           ctx.stroke();
+        } else if (p.style === 'arrow') {
+          ctx.rotate(ang);
+          ctx.fillStyle = p.color;
+          ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(p.r * 2.3, 0);
+          ctx.lineTo(-p.r * 0.4, p.r * 0.7);
+          ctx.lineTo(-p.r * 0.1, 0);
+          ctx.lineTo(-p.r * 0.4, -p.r * 0.7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else if (p.style === 'butterfly') {
+          ctx.rotate(ang);
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.ellipse(-p.r * 0.55, 0, p.r * 0.85, p.r * 0.55, -0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.ellipse(p.r * 0.55, 0, p.r * 0.85, p.r * 0.55, 0.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, p.r * 0.35, 0, Math.PI * 2);
+          ctx.fill();
         } else {
           ctx.shadowColor = p.color;
           ctx.shadowBlur = 16;
