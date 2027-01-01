@@ -26,11 +26,15 @@ module.exports = function (t, env) {
   }
   const STEP = 1000 / 60;
 
-  t('模板注册：已迁入 21 个技能，未迁入的静默跳过', () => {
-    assert.deepEq(Registry.ids(), ['cross_slash', 'death_shot', 'dream_seal', 'dual_spark', 'eirin_arrow',
-      'eirin_galaxy', 'flower_field', 'knife', 'laevatein', 'maple_fan', 'master_spark', 'meteor',
-      'mokou_kaifu', 'musou_fujin', 'red_mist', 'spear', 'subterranean_rose', 'time_stop',
-      'wushouguo', 'yin_yang', 'youmu_rush']);
+  t('模板注册：38 个技能全部迁入，未登记 id 静默跳过', () => {
+    assert.deepEq(Registry.ids(), ['alice_dolls', 'alice_goliath', 'boundary_wave', 'cross_slash',
+      'death_shot', 'dream_seal', 'dual_spark', 'eirin_arrow', 'eirin_galaxy', 'flower_field',
+      'four_of_a_kind', 'ghost_train', 'kaguya_return', 'kaguya_treasure', 'knife', 'laevatein',
+      'lunatic_red_eyes', 'maple_fan', 'master_spark', 'meteor', 'mokou_kaifu', 'moses_split',
+      'musou_fujin', 'phoenix', 'red_mist', 'sanae_omikuji', 'satori_hypno', 'satori_recall',
+      'self_release', 'shiki_judgement', 'shiki_mirror', 'spear', 'subterranean_rose', 'time_stop',
+      'visionary_tuning', 'wushouguo', 'yin_yang', 'youmu_rush']);
+    assert.eq(Registry.ids().length, 38);
     const g = Game.create({ descriptor: desc('?t=reimu|sakuya'), seed: 1, mode: 'move' });
     assert.deepEq(g.units[0].skills.map(s => s.id), ['yin_yang', 'dream_seal']);
     assert.deepEq(g.units[1].skills.map(s => s.id), ['time_stop', 'knife']);
@@ -42,10 +46,12 @@ module.exports = function (t, env) {
     assert.eq(yy.cd0, 4000);
     assert.ok(yy.cd >= 800 && yy.cd <= 2200, '初始冷却在 800~2200ms 之间');
 
-    /* 魔理沙的 meteor 还没模板：不装、不报错；爱丽丝技能都未迁入 → 空数组 */
+    /* 爱丽丝两个技能都已注册 */
     const gm = Game.create({ descriptor: desc('?t=marisa|alice'), seed: 1, mode: 'move' });
     assert.deepEq(gm.units[0].skills.map(s => s.id), ['master_spark', 'meteor']);
-    assert.deepEq(gm.units[1].skills, []);
+    assert.deepEq(gm.units[1].skills.map(s => s.id), ['alice_dolls', 'alice_goliath']);
+    assert.eq(typeof gm.units[1].skills[0].def.start, 'function');
+    assert.eq(typeof gm.units[1].skills[1].def.start, 'function');
   });
 
   t('阴阳玉：前摇后出弹、追踪命中、计入伤害统计', () => {

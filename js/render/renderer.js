@@ -283,6 +283,312 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
       }
     }
 
+    /* ---------- 后半批技能实体绘制（只读逻辑状态，确定性） ---------- */
+
+    /* 隙间：横置暗紫梭形（张开 / 收口） */
+    function drawGaps(game) {
+      var list = game.gaps || [];
+      for (var i = 0; i < list.length; i++) {
+        var gp = list[i];
+        var k = 1;
+        if (gp.open > 0 && gp.t < gp.open) k = gp.t / gp.open;
+        var left = gp.life - gp.t;
+        if (gp.close > 0 && left < gp.close) k = Math.min(k, Math.max(0, left / gp.close));
+        k = Math.max(0, Math.min(1, k));
+        if (k <= 0.02) continue;
+        ctx.save();
+        ctx.translate(gp.x, gp.y);
+        ctx.rotate(gp.ang || 0);
+        ctx.globalAlpha = 0.82;
+        ctx.fillStyle = '#2a0f4d';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, Math.max(2, gp.hl * k), Math.max(2, gp.hw * 0.55 * k), 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.55;
+        ctx.strokeStyle = gp.color || '#b18cf0';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /* 结界波：同心波纹 + 撞墙折回的镜像弧 */
+    function drawWaves(game) {
+      var list = game.waves || [];
+      for (var i = 0; i < list.length; i++) {
+        var w = list[i];
+        var fade = 1 - Math.min(1, w.t / Math.max(1, w.life));
+        ctx.save();
+        for (var ri = 0; ri < w.rings.length; ri++) {
+          var rg = w.rings[ri];
+          var rr = w.r - rg.off;
+          if (rr <= 0 || rr > w.max) continue;
+          var kk = 1 - Math.max(0, (rr - w.max * 0.7) / (w.max * 0.3));
+          ctx.globalAlpha = Math.max(0.12, 0.62 * kk * fade);
+          ctx.strokeStyle = w.color || '#b18cf0';
+          ctx.lineWidth = w.width * (rg.mirror ? 0.45 : 0.7);
+          ctx.beginPath();
+          ctx.arc(rg.x, rg.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          if (!rg.mirror) {
+            ctx.globalAlpha = Math.max(0.08, 0.3 * kk * fade);
+            ctx.lineWidth = w.width * 0.3;
+            ctx.strokeStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(rg.x, rg.y, Math.max(1, rr - w.width * 0.34), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      }
+    }
+
+    /* 竖墙（摩西开海）：贯通擂台高度的光柱 / 海浪 */
+    function drawSurges(game) {
+      var list = game.surges || [];
+      if (!list.length) return;
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i];
+        var alpha = 0.62;
+        if (s.landed) alpha = Math.max(0, 0.62 * (1 - (s.t - s.landT) / Math.max(1, s.wallHold || 300)));
+        if (alpha <= 0.01) continue;
+        var h = s.y1 - s.y0;
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        var grd = ctx.createLinearGradient(s.x - s.width / 2, 0, s.x + s.width / 2, 0);
+        grd.addColorStop(0, 'rgba(255,255,255,0)');
+        grd.addColorStop(0.5, s.color || '#7fd7ff');
+        grd.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = grd;
+        ctx.fillRect(s.x - s.width / 2, s.y0, s.width, h);
+        ctx.globalAlpha = Math.min(1, alpha + 0.25);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y0);
+        ctx.lineTo(s.x, s.y1);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /* 废弃列车：沿方向铺开的长车厢（车头在 x,y，车身在 -dir 方向） */
+    function drawTrains(game) {
+      var list = game.trains || [];
+      for (var i = 0; i < list.length; i++) {
+        var tr = list[i];
+        ctx.save();
+        ctx.translate(tr.x, tr.y);
+        ctx.rotate(tr.ang || 0);
+        ctx.globalAlpha = 0.88;
+        /* 车身（局部坐标：车头 0，车尾 -len） */
+        ctx.fillStyle = '#2b1d45';
+        rrect(-tr.len, -tr.hw, tr.len, tr.hw * 2, 14);
+        ctx.fill();
+        ctx.strokeStyle = tr.color || '#b18cf0';
+        ctx.lineWidth = 5;
+        ctx.stroke();
+        /* 车窗亮条 */
+        ctx.fillStyle = 'rgba(230,210,255,0.55)';
+        for (var wx = -tr.len + 34; wx < -40; wx += 74) {
+          rrect(wx, -tr.hw * 0.5, 44, tr.hw * 0.62, 6);
+          ctx.fill();
+        }
+        /* 车头 */
+        ctx.fillStyle = tr.color || '#b18cf0';
+        rrect(-46, -tr.hw * 0.92, 46, tr.hw * 1.84, 12);
+        ctx.fill();
+        ctx.restore();
+        /* 车头方向指示 */
+        ctx.save();
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(tr.x + tr.dir.x * tr.hw, tr.y + tr.dir.y * tr.hw, tr.hw * 0.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /* 人偶（爱丽丝）：上海 / 蓬莱 / 歌利亚 */
+    function drawDolls(game) {
+      var list = game.dolls || [];
+      for (var i = 0; i < list.length; i++) {
+        var d = list[i];
+        if (d.dead) continue;
+        ctx.save();
+        ctx.translate(d.x, d.y);
+        var pulse = 0.5 + 0.5 * Math.sin((game.time + d.born) * 0.006);
+        if (d.bomb) {
+          /* 歌利亚：大体积 + 爆压红环预警 */
+          ctx.globalAlpha = 0.28 + 0.12 * pulse;
+          ctx.fillStyle = d.color || '#ff5f8f';
+          ctx.beginPath();
+          ctx.arc(0, 0, d.r * (1 + 0.06 * pulse), 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = d.color || '#ff5f8f';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(0, 0, d.r * 0.72, 0, Math.PI * 2);
+          ctx.stroke();
+          /* 眼睛 */
+          ctx.fillStyle = '#2a0d18';
+          ctx.beginPath();
+          ctx.arc(-d.r * 0.22, -d.r * 0.1, d.r * 0.1, 0, Math.PI * 2);
+          ctx.arc(d.r * 0.22, -d.r * 0.1, d.r * 0.1, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.globalAlpha = 0.9;
+          ctx.fillStyle = d.color || '#ff8fb0';
+          ctx.beginPath();
+          ctx.arc(0, 0, d.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 0.75;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(-d.r * 0.3, -d.r * 0.12, d.r * 0.16, 0, Math.PI * 2);
+          ctx.arc(d.r * 0.3, -d.r * 0.12, d.r * 0.16, 0, Math.PI * 2);
+          ctx.fill();
+          /* 开火口指示 */
+          ctx.globalAlpha = 0.5;
+          ctx.strokeStyle = d.color || '#ff8fb0';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, d.r + 5, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        if (d.flash > 0) {
+          ctx.globalAlpha = Math.min(0.6, d.flash / 200);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, d.r * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        if (d.hp < d.hpMax) {
+          var bw = d.bomb ? 84 : 46, bh = 6;
+          ctx.save();
+          ctx.fillStyle = 'rgba(0,0,0,0.5)';
+          rrect(d.x - bw / 2 - 1, d.y - d.r - 16, bw + 2, bh + 2, 3);
+          ctx.fill();
+          ctx.fillStyle = d.bomb ? '#ff5f8f' : '#7dff8a';
+          rrect(d.x - bw / 2, d.y - d.r - 15, Math.max(3, bw * Math.max(0, d.hp / d.hpMax)), bh, 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    /* 残影（狂视调律）：半透明第二枪口 */
+    function drawEchoes(game) {
+      var list = game.echoes || [];
+      for (var i = 0; i < list.length; i++) {
+        var e = list[i];
+        if (e.dead) continue;
+        ctx.save();
+        ctx.globalAlpha = 0.38 * (e.fade === undefined ? 1 : e.fade);
+        ctx.fillStyle = e.color || '#ff2e63';
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.7 * (e.fade === undefined ? 1 : e.fade);
+        ctx.strokeStyle = e.color || '#ff2e63';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(e.x, e.y, e.r * (0.9 + 0.1 * (e.charge || 0)), 0, Math.PI * 2);
+        ctx.stroke();
+        if (e.charge > 0) {
+          ctx.globalAlpha = 0.6 * e.charge;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(e.x, e.y, e.r * 0.28 * e.charge + 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    /* 御神签（暴乱神签）：抛空的小签 + 炸开的字样 */
+    function drawSlips(game) {
+      var list = game.slips || [];
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i];
+        var lt = s.t - s.delay;
+        if (lt < 0) continue;
+        var burstAt = s.fly + s.hold;
+        if (!s.burst) {
+          var k = Math.max(0, Math.min(1, lt / Math.max(1, burstAt)));
+          var x = s.from.x + (s.x - s.from.x) * k;
+          var y = s.from.y + (s.y - s.from.y) * k;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(s.spin || 0);
+          ctx.globalAlpha = 0.95;
+          ctx.fillStyle = s.color || '#ffd75e';
+          rrect(-13, -20, 26, 40, 4);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(0,0,0,0.35)';
+          ctx.fillRect(-8, -10, 16, 3);
+          ctx.fillRect(-8, -2, 16, 3);
+          ctx.fillRect(-8, 6, 10, 3);
+          ctx.restore();
+        } else {
+          var age = lt - burstAt;
+          if (age < 0 || age > 420) continue;
+          var a = 1 - age / 420;
+          ctx.save();
+          ctx.globalAlpha = 0.75 * a;
+          ctx.strokeStyle = s.color || '#ffd75e';
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, 30 + age * 0.55, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = Math.min(1, a * 1.4);
+          ctx.fillStyle = s.color || '#ffd75e';
+          ctx.font = '700 34px ' + FONT;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 6;
+          ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+          ctx.strokeText(s.label || '', s.x, s.y - age * 0.04);
+          ctx.fillText(s.label || '', s.x, s.y - age * 0.04);
+          ctx.restore();
+        }
+      }
+    }
+
+    /* 火茧（不死鸟）：死亡后复活前的一团余烬 */
+    function drawCocoons(game) {
+      for (var i = 0; i < game.units.length; i++) {
+        var u = game.units[i];
+        if (!u.dead || !u.reviveAt || !u.revivePos) continue;
+        var p = u.revivePos;
+        var left = Math.max(0, u.reviveAt - game.time);
+        var r = u.def.radius * (0.7 + 0.08 * Math.sin(game.time * 0.02));
+        ctx.save();
+        ctx.globalAlpha = 0.55 + 0.25 * Math.sin(game.time * 0.02);
+        ctx.fillStyle = '#ff8a3d';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = '#ffd23e';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r * 1.25, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.9;
+        ctx.fillStyle = '#fff3c4';
+        ctx.font = '700 28px ' + FONT;
+        ctx.textAlign = 'center';
+        ctx.fillText((left / 1000).toFixed(1) + 's', p.x, p.y - r * 1.4);
+        ctx.restore();
+      }
+    }
+
     /* 画一个单位；返回其视觉盒子顶部 y（血条定位用） */
     function drawUnit(u, game) {
       var p = u.body.position;
@@ -297,6 +603,9 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
         };
       }
       var top = p.y - r;
+      var prevAlpha = ctx.globalAlpha;
+      if (u.veil) ctx.globalAlpha = prevAlpha * 0.22;
+      else if (u.def.clone) ctx.globalAlpha = prevAlpha * (u.mirror ? 0.55 : 0.72);
 
       /* 影子 */
       ctx.save();
@@ -354,6 +663,18 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
         ctx.restore();
       }
 
+      /* 火焰护体（不死鸟复活后）：贴身灼烧范围环 */
+      if (u.aura) {
+        ctx.save();
+        ctx.globalAlpha = 0.45 + 0.2 * Math.sin(game.time * 0.02);
+        ctx.strokeStyle = u.aura.color || '#ff6a12';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r + (u.aura.r || 40) * 0.75, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.globalAlpha = prevAlpha;
       return Math.max(C.arena.y + 10, top);
     }
 
@@ -629,6 +950,10 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
       drawRoses(game);
       drawGalaxies(game);
       drawFlowers(game);
+      drawGaps(game);
+      drawWaves(game);
+      drawSurges(game);
+      drawTrains(game);
       if (fx) fx.drawUnder(ctx);
 
       /* 按 y 排序：靠下的后画，贴身时前后遮挡正确 */
@@ -637,11 +962,15 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
 
       var i, tops = [];
       for (i = 0; i < order.length; i++) tops[i] = drawUnit(order[i], game);
+      drawCocoons(game);
+      drawDolls(game);
+      drawEchoes(game);
       for (i = 0; i < order.length; i++) {
         var u = order[i];
         if (!u.dead) drawHp(u, game, tops[i]);
       }
 
+      drawSlips(game);
       drawProjectiles(game);
       drawErupts(game);
       if (fx) fx.drawOver(ctx);

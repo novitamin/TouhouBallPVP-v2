@@ -11,8 +11,8 @@
  *   · 所有计时用传入的 ms（固定 1000/60），不读系统时钟
  *   · 同一 描述(队伍+模式) + 种子 → 同一结果（胜负 / 血量 / 帧数 / 事件序列）
  * ========================================================= */
-TBP.define('core/game', ['core/config', 'core/math', 'core/rng', 'core/events', 'content/roster', 'core/ai', 'core/skills', 'core/skill-primitives'],
-function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
+TBP.define('core/game', ['core/config', 'core/math', 'core/rng', 'core/events', 'content/roster', 'core/ai', 'core/skills', 'core/skill-primitives', 'core/skill-entities'],
+function (C, U, RNG, Events, Roster, AI, Skills, Prims, Entities) {
   'use strict';
 
   var M = window.Matter;
@@ -49,6 +49,14 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     this.flowers = [];          /* 向日葵（花鸟风月）：伪单位，可被打掉 */
     this.galaxies = [];         /* 壶中银河：椭圆吸人吸弹 + 每秒结算 */
     this.erupts = [];           /* 火柱（凯风快晴）：延迟矩形喷发 */
+    this.dolls = [];            /* 人偶（爱丽丝）：伪单位，进 hittables 不进 units */
+    this.echoes = [];           /* 残影（狂视调律）：纯视觉的第二枪口 */
+    this.waves = [];            /* 结界波（境界波）：同心波纹 + 撞墙镜像弧 */
+    this.surges = [];           /* 竖墙（摩西开海）：光柱 / 横扫浪 */
+    this.slips = [];            /* 御神签（暴乱神签）：延时抛空后炸开结算 */
+    this.trains = [];           /* 列车（废弃列车）：矩形车体 + 顶人到墙 */
+    this.gaps = [];             /* 隙间：纯视觉 */
+    this.curCast = null;        /* 当前正在同步执行的技能实例（供技能模板读取 inst） */
     this.time = 0;
     this.frames = 0;
     this.startT = this.rules.startDelay;
@@ -189,6 +197,17 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
 
   /* 选目标（多单位对局）：没有队友或敌人不足 2 个时 = nearestEnemy；
      有队友时做简单的分工 + 迟滞，纯确定性比较，不掷骰子 */
+  Game.prototype.enemyOf = function (team, x, y) {
+    var best = null, bd = Infinity;
+    for (var i = 0; i < this.units.length; i++) {
+      var o = this.units[i];
+      if (o.dead || o.team === team || o.veil) continue;
+      var d = U.dist(o.body.position, { x: x, y: y });
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  };
+
   Game.prototype.pickTarget = function (u) {
     var i, j, o;
     var foe = this.nearestEnemy(u);
@@ -229,9 +248,12 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     return best || foe;
   };
 
-  /* 可被攻击的目标：真单位 + 向日葵（花会被弹幕/光束/范围顺手打到，但不进 units） */
+  /* 可被攻击的目标：真单位 + 向日葵 + 人偶（伪单位进 hittables，不进 units） */
   Game.prototype.hittables = function () {
-    return this.flowers && this.flowers.length ? this.units.concat(this.flowers) : this.units;
+    var extra = null;
+    if (this.flowers && this.flowers.length) extra = this.flowers;
+    if (this.dolls && this.dolls.length) extra = extra ? extra.concat(this.dolls) : this.dolls.slice();
+    return extra ? this.units.concat(extra) : this.units;
   };
 
   /* ============ 状态 / 速度 ============ */
@@ -239,6 +261,8 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     var m = 1;
     /* 限时强化（无双风神）：倍率只活在 u.haste 上，不写 def.speed */
     if (u.haste && u.haste.until > this.time) m *= u.haste.spdMul || 1;
+    /* 不死鸟复活后的加速（reviveBuff 存在单位身上，不动 def.speed） */
+    if (u.reviveBuff && u.reviveBuff !== 1) m *= u.reviveBuff;
     for (var i = 0; i < u.status.length; i++) {
       if (u.status[i].spdMul) m *= u.status[i].spdMul;
     }
@@ -248,6 +272,7 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
   };
 
   Game.prototype.stunned = function (u) {
+    if (u.trainPush) return true;      /* 被列车顶着走：期间动弹不得 */
     for (var i = 0; i < u.status.length; i++) {
       if (u.status[i].stun) return true;
     }
@@ -390,6 +415,26 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     if (crit) dmg = Math.round(dmg * R.critMul);
 
     tgt.hp = Math.max(0, tgt.hp - dmg);
+
+    /* 十王审判（四季映姬）：记录审判期内受到的敌方伤害，到期返还。
+       noJudge 用于「返还的伤害本身」—— 否则双方都开审判时会来回记账 */
+    if (tgt.judgement && src && src.team !== tgt.team && !opt.noJudge) {
+      if (this.time < tgt.judgement.until) tgt.judgement.recorded += dmg;
+    }
+
+    /* 幻胧月睨（铃仙）：每对敌方造成一笔非 raw 伤害，就给对方叠一层疯狂。
+       钩子认「攻击方技能表里有没有 def.madMax」，不认角色 id；
+       DoT（opt.raw）不叠，否则疯狂每跳的流血会自己喂自己 */
+    if (!opt.raw && src && src !== tgt && src.team !== tgt.team && tgt.hp > 0 && src.skills) {
+      for (var msi = 0; msi < src.skills.length; msi++) {
+        var mdef = src.skills[msi].def;
+        if (mdef && mdef.enabled !== false && mdef.madMax) {
+          Skills.madAdd(this, tgt, src, mdef, src.skills[msi], 1);
+          break;
+        }
+      }
+    }
+
     tgt.flash = 150;
     tgt.lastHitAt = this.time;
 
@@ -418,8 +463,8 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
       }
     }
 
-    /* 击退（只对真单位生效；花没有物理体不击退）；opt.knockFrom 可指定击退来源点（如分身的交叉炮口） */
-    if (opt.knock && src && src.body && !tgt.flower) {
+    /* 击退（只对真单位生效；花与人偶没有物理体不击退）；opt.knockFrom 可指定击退来源点 */
+    if (opt.knock && src && src.body && !tgt.flower && !tgt.doll) {
       var p = tgt.body.position;
       var fromPos = (opt.knockFrom && opt.knockFrom.x !== undefined) ? opt.knockFrom : src.body.position;
       var dir = U.norm(U.sub(p, fromPos));
@@ -460,13 +505,32 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
   };
 
   /* ============ 阵亡 / 判胜 ============ */
-  Game.prototype.kill = function (u) {
+  Game.prototype.kill = function (u, opt) {
     if (u.dead) return;
+    opt = opt || {};
     /* 向日葵（花鸟风月）：从场上摘掉即可，不参与胜负结算 */
     if (u.flower) {
       Prims.breakFlower(this, u);
       return;
     }
+    /* 人偶（爱丽丝）：打空血就是散场（爆弹按半伤引爆），不走阵亡流程 */
+    if (u.doll) {
+      Entities.dollKilled(this, u);
+      return;
+    }
+
+    /* 不死鸟：首次致死不判负，原地炸开 → 火茧 → 2 秒后带火复活 */
+    if (!u.phoenixUsed && this.phoenixSkill(u)) {
+      this.phoenix(u);
+      return;
+    }
+
+    /* 阵亡时摘掉隐身与待回收，避免残留的心没人收 */
+    u.veil = null;
+    u.recallAt = 0;
+    u.recallSkill = null;
+    u.trainPush = false;
+
     u.dead = true;
     M.Composite.remove(this.world, u.body);
     this.bus.emit('death', { game: this, unit: u });
@@ -535,6 +599,293 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
       if (out.indexOf(u.team) < 0) out.push(u.team);
     }
     return out;
+  };
+
+  /* ============ 召唤（四重存在 / 净颇梨之镜） ============
+     def 由技能在 start 里拼好（hp / atk / ai / clone / skills / summonMs），
+     这里只负责建物理体、组 unit 对象、塞进 units。分身会吃索敌、会被打死，
+     到 summon.until 自动消散（见 step）。 */
+  Game.prototype.spawnSummon = function (owner, def, x, y) {
+    var A = this.arena;
+    x = U.clamp(x, A.x + def.radius + 12, A.x + A.w - def.radius - 12);
+    y = U.clamp(y, A.y + def.radius + 12, A.y + A.h - def.radius - 12);
+
+    var body = M.Bodies.circle(x, y, def.radius, {
+      restitution: this.rules.restitution,
+      friction: 0.01,
+      frictionAir: this.rules.frictionAir,
+      density: 0.001
+    });
+    M.Body.setVelocity(body, { x: this.rng.range(-1.5, 1.5), y: this.rng.range(-1.5, 1.5) });
+    M.Composite.add(this.world, body);
+
+    var foe = this.nearestEnemy(owner);
+    var ang = foe
+      ? Math.atan2(foe.body.position.y - y, foe.body.position.x - x) + this.rng.range(-0.35, 0.35)
+      : this.rng.range(0, Math.PI * 2);
+
+    var skills = [];
+    if (def.skills && def.skills.length) {
+      for (var i = 0; i < def.skills.length; i++) {
+        var sd = def.skills[i];
+        if (!sd || !sd.id || sd.enabled === false) continue;
+        skills.push({ def: sd, id: sd.id, cd: 0, cd0: sd.cd || 1000 });
+      }
+    }
+
+    var u = {
+      def: def,
+      team: owner.team,
+      body: body,
+      hp: def.hp,
+      hpMax: def.hp,
+      cd: this.rng.range(260, 720),
+      recover: 0,
+      flash: 0,
+      dead: false,
+      status: [],
+      target: null,
+      lastHitAt: -1,
+      atkNow: 0,
+      veil: null,
+      dash: null,
+      haste: null,
+      roseCd: 0,
+      flowerSlow: null,
+      flowerTrail: null,
+      judgement: null,
+      phoenixUsed: false,
+      trainPush: false,
+      summon: { owner: owner, until: this.time + (def.summonMs || 4000) },
+      skills: skills,
+      castGate: def.skillT ? this.time + def.skillT : 0,
+      ai: {
+        mode: 'roam',
+        heading: { x: Math.cos(ang), y: Math.sin(ang) },
+        knockT: -1,
+        wasKnocked: false,
+        engageT: 0,
+        fatigue: 0,
+        fatigueT: 0,
+        calmUntil: 0,
+        bounces: 0,
+        lastMeet: 0
+      }
+    };
+    this.units.push(u);
+    this.bus.emit('summon', { game: this, unit: u, owner: owner });
+    return u;
+  };
+
+  /* ============ 不死鸟（妹红）：首次致死 → 炸开火茧 → 带火复活 ============ */
+  Game.prototype.phoenixSkill = function (u) {
+    if (!u || !u.skills) return null;
+    for (var i = 0; i < u.skills.length; i++) {
+      if (u.skills[i] && u.skills[i].def && u.skills[i].def.id === 'phoenix') return u.skills[i];
+    }
+    return null;
+  };
+
+  Game.prototype.phoenix = function (u) {
+    var inst = this.phoenixSkill(u);
+    var d = (inst && inst.def) || {};
+    var p = u.body.position;
+
+    u.phoenixUsed = true;
+    u.hp = 0;
+    u.dead = true;
+    u.revivePos = { x: p.x, y: p.y };
+    u.reviveAt = this.time + (d.reviveMs === undefined ? 2000 : d.reviveMs);
+    u.casting = null;
+    u.dash = null;
+    u.status.length = 0;
+    u.veil = null;
+    if (inst) inst.cd = inst.cd0 = 999999;
+    M.Composite.remove(this.world, u.body);
+
+    /* 原地爆开：半径内所有敌人吃伤害（dmg 可为 0：此时只击退） */
+    var r = d.blastR || 260;
+    var blastDmg = d.dmg === undefined ? 40 : d.dmg;
+    var list = this.hittables();
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i];
+      if (e.dead || e.team === u.team) continue;
+      if (U.dist(e.body.position, p) >= r + e.def.radius) continue;
+      if (blastDmg > 0) {
+        this.applyDamage(u, e, blastDmg, {
+          kind: 'skill', skill: inst, knock: d.knock || 16,
+          color: d.color || '#ff6a12', dmgColor: d.dmgColor, hitstop: 110
+        });
+      } else if (d.knock && !e.doll && !e.flower) {
+        var kdir = U.norm(U.sub(e.body.position, p));
+        if (U.len(kdir) < 0.3) kdir = { x: 1, y: 0 };
+        M.Body.setVelocity(e.body, {
+          x: e.body.velocity.x + kdir.x * d.knock,
+          y: e.body.velocity.y + kdir.y * d.knock
+        });
+        if (e.ai) { e.ai.knockT = this.time + 300; e.ai.wasKnocked = true; }
+      }
+    }
+    this.bus.emit('phoenix', {
+      game: this, unit: u, x: p.x, y: p.y,
+      radius: r, color: d.color || '#ff6a12', reviveMs: d.reviveMs === undefined ? 2000 : d.reviveMs
+    });
+  };
+
+  Game.prototype.revivePhoenix = function (u) {
+    var inst = this.phoenixSkill(u);
+    var d = (inst && inst.def) || {};
+    var A = this.arena;
+    var r = u.def.radius;
+    var pos = u.revivePos || u.body.position;
+    var x = U.clamp(pos.x, A.x + r + 12, A.x + A.w - r - 12);
+    var y = U.clamp(pos.y, A.y + r + 12, A.y + A.h - r - 12);
+
+    var body = M.Bodies.circle(x, y, r, {
+      restitution: this.rules.restitution,
+      friction: 0.01,
+      frictionAir: this.rules.frictionAir,
+      density: 0.001
+    });
+    M.Body.setVelocity(body, { x: 0, y: 0 });
+    M.Composite.add(this.world, body);
+
+    u.body = body;
+    u.dead = false;
+    u.reviveAt = 0;
+    u.revivePos = null;
+    u.hp = Math.min(u.hpMax, d.reviveHp || 500);
+    u.flash = 0;
+    u.recover = 0;
+
+    /* 复活后的一身火：加速 / 自燃 / 贴身灼烧 / 狂化 */
+    u.reviveBuff = d.spdMul || 1.5;
+    u.atkNow = d.atkAfter || u.def.atk;
+    u.flameDrain = {
+      dmg: d.drain || 15,
+      every: d.drainEvery || 500,
+      t: 0,
+      color: d.drainColor || '#ff8a3d'
+    };
+    u.aura = {
+      dmg: d.auraDmg || 10,
+      every: d.auraEvery || 500,
+      r: d.auraR || 40,
+      color: d.auraColor || '#ff6a12',
+      skill: inst,
+      t: 0
+    };
+    u.rage = d.enrage ? { pad: d.ragePad || 620 } : null;
+
+    var foe = this.nearestEnemy(u);
+    if (foe) {
+      u.face = foe.body.position.x >= x ? 1 : -1;
+      u.ai.heading = U.norm(U.sub(foe.body.position, { x: x, y: y }));
+    }
+    u.ai.knockT = -1;
+    u.ai.wasKnocked = false;
+    u.ai.calmUntil = 0;
+    u.ai.engageT = 0;
+    u.ai.fatigueT = 0;
+    if (u.rage) {
+      u.ai.mode = (foe && U.dist(foe.body.position, { x: x, y: y })
+        - u.def.radius - foe.def.radius <= u.rage.pad) ? 'engage' : 'roam';
+      u.ai.fatigue = 1e9;
+    } else {
+      u.ai.mode = 'roam';
+    }
+    this.bus.emit('phoenixRevive', {
+      game: this, unit: u, x: x, y: y, radius: r, color: d.color || '#ff6a12'
+    });
+  };
+
+  /* ============ 隐身到期（本我解放）：现身 → 排队回收 ============ */
+  Game.prototype.unveil = function (u) {
+    var v = u.veil;
+    var col = (v && v.color) || u.def.color;
+    var p = u.body.position;
+    u.veil = null;
+
+    var delay = (v && v.recallDelay) || 0;
+    if (delay > 0) {
+      u.recallAt = this.time + delay;
+      u.recallSkill = v.skill;
+    } else {
+      Entities.recallHearts(this, u, v && v.skill);
+    }
+    this.bus.emit('unveil', { game: this, unit: u, x: p.x, y: p.y, color: col, delay: delay });
+
+    var foe = this.nearestEnemy(u);
+    if (foe) {
+      u.ai.heading = U.norm(U.sub(foe.body.position, p));
+      u.face = foe.body.position.x >= p.x ? 1 : -1;
+    }
+    u.ai.knockT = -1;
+    u.ai.wasKnocked = false;
+  };
+
+  Game.prototype.recallNow = function (u) {
+    if (!u) return;
+    var inst = u.recallSkill;
+    u.recallAt = 0;
+    u.recallSkill = null;
+    if (u.dead || !u.body) return;
+    var n = Entities.recallHearts(this, u, inst);
+    this.bus.emit('recall', { game: this, unit: u, count: n, x: u.body.position.x, y: u.body.position.y });
+  };
+
+  /* ============ 十王审判到期：把记录到的伤害一次性返还 ============ */
+  Game.prototype.settleJudgement = function (u) {
+    var j = u.judgement;
+    if (!j) return;
+    if (this.tstopActive().length) return;       /* 时停期间延后结算 */
+    u.judgement = null;
+
+    var amount = j.recorded || 0;
+    if (j.cap > 0) amount = Math.min(amount, j.cap);
+    if (amount <= 0) {
+      this.bus.emit('judgeVerdict', { game: this, unit: u, amount: 0 });
+      return;
+    }
+    var foe = this.enemyOf(u.team, u.body.position.x, u.body.position.y);
+    if (!foe) return;
+    var col = (j.skill && j.skill.def && j.skill.def.color) || (j.skill && j.skill.color) || '#7f6bd8';
+    this.applyDamage(u, foe, amount, {
+      kind: 'skill', skill: j.skill, noJudge: true,
+      dmgColor: col, color: col, hitstop: 96
+    });
+    this.bus.emit('judgeSettle', {
+      game: this, unit: u, target: foe, amount: amount, color: col
+    });
+  };
+
+  /* ============ 血量历史（永夜归返）：每 hpTrackMs 记一格，滚动保留 ============ */
+  Game.prototype.trackHpHist = function (inst, u, ms) {
+    var H = inst.hist;
+    if (!H) {
+      H = inst.hist = { every: inst.def.hpTrackMs || 100, acc: 0, list: [] };
+      H.list.push({ t: this.time, hp: u.hp });
+    }
+    var keep = (inst.def.rewindMs || 4000) + H.every * 2;
+    H.acc += ms;
+    while (H.acc >= H.every) {
+      H.acc -= H.every;
+      H.list.push({ t: this.time, hp: u.hp });
+    }
+    while (H.list.length > 2 && this.time - H.list[1].t > keep) H.list.shift();
+  };
+
+  Game.prototype.hpHistAt = function (inst, ago) {
+    var H = inst && inst.hist;
+    if (!H || !H.list.length) return null;
+    var target = this.time - ago;
+    if (target < H.list[0].t) return H.list[0].hp;
+    var hp = H.list[0].hp;
+    for (var i = 0; i < H.list.length; i++) {
+      if (H.list[i].t > target) break;
+      hp = H.list[i].hp;
+    }
+    return hp;
   };
 
   Game.prototype.result = function () {
@@ -614,6 +965,28 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     if (this.startT > 0) this.startT -= ms;
 
     var i, u;
+    /* 火茧到期（不死鸟）：dead 的单位在主循环里会被跳过，复活判定单独先跑 */
+    for (i = 0; i < this.units.length; i++) {
+      u = this.units[i];
+      if (u.dead && u.reviveAt && this.time >= u.reviveAt) this.revivePhoenix(u);
+    }
+    /* 隐身到期（本我解放）→ 现身后排队回收 */
+    for (i = 0; i < this.units.length; i++) {
+      u = this.units[i];
+      if (!u.dead && u.veil && this.time >= u.veil.until) this.unveil(u);
+    }
+    for (i = 0; i < this.units.length; i++) {
+      u = this.units[i];
+      if (!u.dead && u.recallAt && this.time >= u.recallAt) this.recallNow(u);
+    }
+    /* 十王审判到期 */
+    for (i = 0; i < this.units.length; i++) {
+      u = this.units[i];
+      if (!u.dead && u.judgement && this.time >= u.judgement.until) this.settleJudgement(u);
+    }
+    /* 技能待发队列（恐怖回忆抄到的技能若需排队，由 Skills 自己处理） */
+    if (Skills.drainCopyQueue) Skills.drainCopyQueue(this);
+
     for (i = 0; i < this.units.length; i++) {
       u = this.units[i];
       if (u.dead) continue;
@@ -622,6 +995,32 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
       u.recover = Math.max(0, u.recover - ms);
       this.tickStatus(u, ms);
       if (u.dead) continue;
+
+      /* 自燃（不死鸟复活后）：时停期间暂停（计时不推进），到 0 直接退场 */
+      if (u.flameDrain && !this.tstopActive().length) {
+        var fd = u.flameDrain;
+        fd.t += ms;
+        while (fd.t >= fd.every && !u.dead) {
+          fd.t -= fd.every;
+          u.hp = Math.max(0, u.hp - fd.dmg);
+          this.bus.emit('flameDrain', {
+            game: this, unit: u, amount: fd.dmg, x: u.body.position.x, y: u.body.position.y,
+            color: fd.color
+          });
+          if (u.hp <= 0) this.kill(u);
+        }
+        if (u.dead) continue;
+      }
+
+      /* 分身到期自动消散 */
+      if (u.summon && this.time >= u.summon.until) {
+        u.dead = true;
+        M.Composite.remove(this.world, u.body);
+        this.bus.emit('summonEnd', {
+          game: this, unit: u, x: u.body.position.x, y: u.body.position.y, color: u.def.color
+        });
+        continue;
+      }
     }
 
     /* 时停定身同步：先于 AI，定身/解冻当帧生效 */
@@ -631,6 +1030,7 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     Skills.update(this, ms);
     Prims.update(this, ms);
     M.Engine.update(this.engine, ms);
+    Entities.update(this, ms);      /* 人偶 / 残影 / 结界波 / 竖墙 / 神签 / 列车（物理之后：位置接管要压过物理） */
     Prims.postUpdate(this, ms);     /* 物理步进之后：蔷薇边界修正（不能放在物理前，否则下一帧被顶回去） */
   };
 

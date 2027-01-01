@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-Phase 0–2 已完成（v0.3.0 已推送）；当前待验收：**P3b 技能迁移第四批**（技能运行时 + 已迁入 21 个技能）。
+Phase 0–2 已完成（v0.8.0 已推送）；当前待验收：**P3b 技能迁移全部完成**（技能运行时 + 38 / 38 个技能全部迁入）。
 
 ### 页面与流程
 
@@ -25,9 +25,9 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 选人草稿存在 localStorage（`tbp.v2.draft`），刷新 / 回到 setup 不丢；模式模板定义在 `js/content/modes.js`
 - 命令行无渲染跑局：`node tools/sim.js`
 - 浏览器自动冒烟：`node tools/smoke-browser.js`（`--url` / `--wait` / `--shot` / `--eval` / `--pre`）
-- 测试：`node tests/run.js`（101 项）
+- 测试：`node tests/run.js`（118 项）
 
-> 尚未实现：其余 17 个技能、异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
+> 尚未实现：异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
 
 已完成模块：
 
@@ -35,7 +35,7 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 引擎（P2）：`content/roster`、`core/game`（任意队伍数、物理、伤害、普攻、判胜、统计、事件）、`core/ai`、`core/sim`
 - 表现与入口（P2b）：`render/fx`（飘字 / 冲击环 / 碎粒 / 屏震 / 结算 / 光束）、`render/renderer`（固定 1080×1440、立绘 / 血条 / 技能冷却点 / 弹幕 / HUD / 结算遮罩）、`app/play`
 - 外壳（P2c）：`app/home`、`app/setup`、`app/session`（草稿与链接互转）、`content/modes`（模式模板）、`content/mutations` + `js/data/mutations-data.js`（异变数据与抽卡约束）
-- 技能（P3）：`core/skill-registry`、`core/skill-primitives`（投射物 / 游荡弹 / 光束 / 扇形横扫 / 范围 / 突进 / 红雾 / 蔷薇边界 / 延时区域轰炸 / 锁定刀光 / 向日葵 / 壶中银河 / 火柱 / 跃起砸地 / 限时强化）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、`content/skills/{reimu,marisa,sakuya,remilia,youmu,koishi,yuyuko,eirin,yuka,flandre,aya,mokou}`：阴阳玉、梦想封印、魔炮、流星雨、投掷飞刀、时间停止（全局非唯一）、冈格尼尔、红雾（每人独立）、瞬步斩、十字斩、地底蔷薇（每次施放独立实例）、死枪、弓与箭、无寿国、双重魔炮、莱瓦汀、红叶扇风、花鸟风月、壶中银河、凯风快晴、无双风神
+- 技能（P3）：`core/skill-registry`、`core/skill-primitives`（投射物 / 游荡弹 / 减速转游荡 / 光束 / 扇形横扫 / 范围 / 突进 / 红雾 / 蔷薇边界 / 延时区域轰炸 / 锁定刀光 / 向日葵 / 壶中银河 / 火柱 / 跃起砸地 / 限时强化）、`core/skill-entities`（人偶 / 残影 / 结界波 / 竖墙 / 神签 / 列车 / 隙间 / 爱心回收 / 火焰护体）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放 / 疯狂叠层 / 复写）、`content/skills/{reimu,marisa,sakuya,remilia,youmu,koishi,yuyuko,eirin,yuka,flandre,aya,mokou,alice,eiki,kaguya,reisen,sanae,satori,yukari}`：38 个技能全部迁入（灵梦 阴阳玉·梦想封印；魔理沙 魔炮·流星雨；咲夜 投掷飞刀·时间停止；蕾米 冈格尼尔·红雾；妖梦 瞬步斩·十字斩；恋 地底蔷薇·本我解放；幽幽子 死枪·无寿国；永琳 弓与箭·壶中银河；幽香 双重魔炮·花鸟风月；芙兰 莱瓦汀·四重存在；文 红叶扇风·无双风神；妹红 凯风快晴·不死鸟；爱丽丝 人偶操纵·歌利亚人偶；四季映姬 十王审判·净颇梨之镜；辉夜 神宝难题·永夜归返；铃仙 狂视调律·幻胧月睨；早苗 摩西开海·暴乱神签；觉 催眠术·恐怖回忆；紫 境界波·废弃列车）
 
 ## 目录
 
@@ -44,7 +44,7 @@ js/
   kernel.js       模块内核（define / require）
   manifest.js     模块清单（唯一加载顺序来源，测试与浏览器共用）
   platform/       平台层：脚本加载器、入口引导
-  core/           引擎核心：config / math / rng / events / match-descriptor / game / ai / sim / 技能运行时（skill-registry / skill-primitives / skills）
+  core/           引擎核心：config / math / rng / events / match-descriptor / game / ai / sim / 技能运行时（skill-registry / skill-primitives / skill-entities / skills）
   content/        内容层：角色、技能 schema、阵容、异变、模式、skills/（各角色技能模板）
   data/           纯数据：characters-data.js / mutations-data.js
   render/         渲染层：fx（事件驱动的特效）/ renderer（Canvas 2D）

@@ -142,6 +142,33 @@ TBP.define('core/ai', ['core/math'], function (U) {
     M.Body.setVelocity(u.body, { x: ai.heading.x * sp, y: ai.heading.y * sp });
   }
 
+  /* ============ 隐身中的随机游走（本我解放） ============ */
+  function veilWalk(g, u, ms) {
+    var v = u.veil, ai = u.ai;
+    var p = u.body.position, r = u.def.radius, a = g.arena;
+    u.target = null;
+    if (g.stunned(u)) { M.Body.setVelocity(u.body, { x: 0, y: 0 }); return; }
+
+    v.nextTurn = (v.nextTurn || 0) - ms;
+    if (v.nextTurn <= 0 || !v.head) {
+      v.nextTurn = g.rng.range(200, 380);
+      var ang = g.rng.range(0, Math.PI * 2);
+      v.head = { x: Math.cos(ang), y: Math.sin(ang) };
+    }
+    var h = v.head;
+    var m = r + 46;
+    if (p.x - r < a.x + m && h.x < 0) h.x = Math.abs(h.x);
+    else if (p.x + r > a.x + a.w - m && h.x > 0) h.x = -Math.abs(h.x);
+    if (p.y - r < a.y + m && h.y < 0) h.y = Math.abs(h.y);
+    else if (p.y + r > a.y + a.h - m && h.y > 0) h.y = -Math.abs(h.y);
+    h = U.norm(h);
+    v.head = h;
+
+    var sp = g.speedOf(u) * 1.15;
+    M.Body.setVelocity(u.body, { x: h.x * sp, y: h.y * sp });
+    ai.heading = h;
+  }
+
   /* ============ 单个单位：状态机 + 走位 ============ */
   function updateUnit(g, u, ms) {
     var ai = u.ai;
@@ -150,6 +177,10 @@ TBP.define('core/ai', ['core/math'], function (U) {
 
     /* 跃起（凯风快晴）：空中不接管移动（速度已清零、碰撞已摘掉），落地由 landSlam 归位 */
     if (u.air) return;
+    /* 被列车顶着：位置由列车接管 */
+    if (u.trainPush) { M.Body.setVelocity(u.body, { x: 0, y: 0 }); return; }
+    /* 隐身（本我解放）：随机游走，不追不打 */
+    if (u.veil) { veilWalk(g, u, ms); return; }
 
     var aggr = num(c.aggression, 0.6);
     var caut = num(c.caution, 0.5);
@@ -176,11 +207,14 @@ TBP.define('core/ai', ['core/math'], function (U) {
 
     /* --- 状态机：roam <-> engage --- */
     var engageAt = R.engagePad * num(c.engagePad, 1);
+    /* 狂化（不死鸟复活后）：隔着半场就开始扑 */
+    var rage = u.rage;
+    if (rage) engageAt = Math.max(engageAt, rage.pad || 620);
 
     if (roamOnly(g, u)) {
       ai.mode = 'roam';
     } else if (ai.mode === 'roam') {
-      if (edge <= engageAt && g.time > ai.calmUntil) {
+      if (edge <= engageAt && (rage || g.time > ai.calmUntil)) {
         ai.mode = 'engage';
         ai.engageT = 0;
         ai.fatigueT = 0;
@@ -189,12 +223,14 @@ TBP.define('core/ai', ['core/math'], function (U) {
     } else {
       ai.engageT += ms;
 
-      var leave = edge > R.disengagePad;
-      if (!leave && edge > R.rangePad * 3 && ai.engageT > 2200) leave = true;
-
-      if (!leave && ai.engageT > ai.fatigue) {
-        ai.fatigueT += ms;
-        if (ai.fatigueT > 400 + (1 - caut) * 420) leave = true;
+      var leave = false;
+      if (!rage) {
+        leave = edge > R.disengagePad;
+        if (!leave && edge > R.rangePad * 3 && ai.engageT > 2200) leave = true;
+        if (!leave && ai.engageT > ai.fatigue) {
+          ai.fatigueT += ms;
+          if (ai.fatigueT > 400 + (1 - caut) * 420) leave = true;
+        }
       }
 
       if (leave) {
@@ -235,14 +271,15 @@ TBP.define('core/ai', ['core/math'], function (U) {
       var push = wallPush(g, u);
       if (push.x || push.y) dir = U.norm(U.add(dir, U.mul(push, 0.9)));
       var mul = 1.06;
-      if (edge < R.rangePad * 0.5) mul = 0.35;
-      steerTo(g, u, dir, speed * mul, ms, 1);
+      if (edge < R.rangePad * 0.5) mul = rage ? 0.50 : 0.35;
+      steerTo(g, u, dir, speed * mul, ms, rage ? 1.6 : 1);
       ai.heading = dir;
     }
   }
 
   /* ============ 普攻 ============ */
   function tryAttack(g, u) {
+    if (u.veil || u.trainPush) return;
     var t = u.target;
     if (!t || t.dead) return;
     if (u.recover > 0 || u.cd > 0 || g.stunned(u)) return;

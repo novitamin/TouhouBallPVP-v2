@@ -17,7 +17,9 @@ TBP.define('core/skills',
   'content/skills/remilia', 'content/skills/youmu', 'content/skills/koishi',
   'content/skills/yuyuko', 'content/skills/eirin',
   'content/skills/yuka', 'content/skills/flandre', 'content/skills/aya',
-  'content/skills/mokou'],
+  'content/skills/mokou', 'content/skills/alice', 'content/skills/eiki',
+  'content/skills/kaguya', 'content/skills/reisen', 'content/skills/sanae',
+  'content/skills/satori', 'content/skills/yukari'],
 function (U, Registry, Prims) {
   'use strict';
 
@@ -64,7 +66,9 @@ function (U, Registry, Prims) {
       tp: tp,
       tv: t ? t.body.velocity : { x: 0, y: 0 },
       d: d,
-      hpR: u.hp / u.hpMax
+      hpR: u.hp / u.hpMax,
+      /* 让技能内部可以再起手一个技能（恐怖回忆复写对手技能时用） */
+      cast: function (inst) { return cast(g, u, inst); }
     };
   }
 
@@ -87,6 +91,8 @@ function (U, Registry, Prims) {
 
     inst.cd = inst.cd0 = def.cd || 0;
     u.casting = { inst: inst, remain: def.cast || 0, fired: false };
+    var prevCast = g.curCast;
+    g.curCast = inst;
     g.bus.emit('cast', { game: g, unit: u, skill: def, inst: inst });
     if (def.onCast) def.onCast.call(def, u, ctx);
 
@@ -95,6 +101,7 @@ function (U, Registry, Prims) {
       def.start.call(def, u, ctx);
       g.bus.emit('skillFire', { game: g, unit: u, skill: def, inst: inst });
     }
+    g.curCast = prevCast;
     return true;
   }
 
@@ -108,19 +115,28 @@ function (U, Registry, Prims) {
       if (u.skills) {
         for (s = 0; s < u.skills.length; s++) {
           u.skills[s].cd = Math.max(0, u.skills[s].cd - ms);
+          /* 永夜归返这类要回溯血量的技能：声明 hpTrackMs 就记录血量历史 */
+          if (u.skills[s].def && u.skills[s].def.hpTrackMs) {
+            g.trackHpHist(u.skills[s], u, ms);
+          }
         }
       }
       if (u.casting && !g.stunned(u)) {
         u.casting.remain -= ms;
         var cdef = u.casting.inst.def;
+        var cinst = u.casting.inst;
         var ctx = ctxOf(g, u);
+        var prevCast = g.curCast;
+        g.curCast = cinst;
         if (cdef.tick) cdef.tick.call(cdef, u, ms, ctx);
         if (u.casting && !u.casting.fired && u.casting.remain <= 0) {
           u.casting.fired = true;
           cdef.start.call(cdef, u, ctx);
-          g.bus.emit('skillFire', { game: g, unit: u, skill: cdef, inst: u.casting.inst });
+          g.curCast = cinst;
+          g.bus.emit('skillFire', { game: g, unit: u, skill: cdef, inst: cinst });
         }
         if (u.casting && u.casting.fired && u.casting.remain <= 0) u.casting = null;
+        g.curCast = prevCast;
       }
     }
 
@@ -131,12 +147,57 @@ function (U, Registry, Prims) {
     for (i = 0; i < g.units.length; i++) {
       u = g.units[i];
       if (u.dead || u.casting || g.stunned(u) || !u.skills || !u.skills.length) continue;
+      if (u.veil || u.trainPush) continue;
+      if (u.castGate && g.time < u.castGate) continue;
       for (s = 0; s < u.skills.length; s++) {
         var inst = u.skills[s];
-        if (inst.cd > 0) continue;
+        if (inst.cd > 0 || inst.def.passive) continue;
         if (cast(g, u, inst)) break;     /* 每帧最多起手一个 */
       }
     }
+  }
+
+  /* ============ 疯狂（幻胧月睨）============
+     给 target 叠 n 层疯狂：自身伤害 +madDmgMul×层数，每 madTickMs 掉 madTickDmg×层数。
+     状态只建一次，之后原地改字段（tickStatus 每帧读 s.dot）。 */
+  function madAdd(g, tgt, src, cfg, inst, n) {
+    var max = Math.max(1, cfg.madMax || 10);
+    var st = null;
+    for (var i = 0; i < tgt.status.length; i++) {
+      if (tgt.status[i].id === 'madness') { st = tgt.status[i]; break; }
+    }
+    if (!st) {
+      st = g.addStatus(tgt, {
+        id: 'madness',
+        ms: 6e7,
+        color: cfg.color || '#c2185b',
+        stacks: 0,
+        max: max,
+        src: src,
+        skill: inst || null,
+        dmgOutMul: 1,
+        dot: 0,
+        dotEvery: Math.max(50, cfg.madTickMs || 500),
+        dotT: 0
+      });
+    }
+    st.max = max;
+    if (st.stacks < max) st.stacks = Math.min(max, st.stacks + (n || 1));
+    st.dmgOutMul = 1 + (cfg.madDmgMul === undefined ? 0.05 : cfg.madDmgMul) * st.stacks;
+    st.dot = (cfg.madTickDmg === undefined ? 5 : cfg.madTickDmg) * st.stacks;
+    st.dotEvery = Math.max(50, cfg.madTickMs || 500);
+    st.src = src;
+    st.skill = inst || st.skill;
+    st.until = g.time + 6e7;
+    return st;
+  }
+
+  function madOf(u) {
+    if (!u || !u.status) return null;
+    for (var i = 0; i < u.status.length; i++) {
+      if (u.status[i].id === 'madness') return u.status[i];
+    }
+    return null;
   }
 
   return {
@@ -144,6 +205,8 @@ function (U, Registry, Prims) {
     cast: cast,
     update: update,
     ctxOf: ctxOf,
-    merge: merge
+    merge: merge,
+    madAdd: madAdd,
+    madOf: madOf
   };
 });

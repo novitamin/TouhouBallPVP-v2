@@ -48,9 +48,10 @@ core               配置、数学、随机、事件、对阵描述、对局引�
 
 ```
 core/skill-registry     id → 模板（纯登记，避免循环依赖）
-core/skill-primitives   招式原语：spawnProjectile / beam / areaDamage / dash / update
-core/skills             运行时：按 id 把角色数据套进模板（数据覆盖默认值）；冷却 / 前摇 / AI 施放
-content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya / remilia / youmu / koishi / yuyuko / eirin / yuka / flandre / aya / mokou 已迁入 21 个技能）
+core/skill-primitives   招式原语：spawnProjectile / beam / areaDamage / arcDamage / dash / 红雾 / 蔷薇 / 轰炸 / 刀光 / 向日葵 / 银河 / 火柱 / 跃起 / 强化
+core/skill-entities     场上实体原语：人偶 / 残影 / 结界波 / 竖墙 / 神签 / 列车 / 隙间 / 爱心回收 / 火焰护体
+core/skills             运行时：按 id 把角色数据套进模板（数据覆盖默认值）；冷却 / 前摇 / AI 施放 / 疯狂叠层
+content/skills/<角色>.js 各角色技能模板（19 个角色、38 个技能已全部迁入：reimu / marisa / sakuya / remilia / youmu / koishi / yuyuko / eirin / yuka / flandre / aya / mokou / alice / eiki / kaguya / reisen / sanae / satori / yukari）
 ```
 
 - 模板只管逻辑（want / onCast / tick / start）与默认值，数值（cd / dmg / cast / range / hits / color）以 `js/data/characters-data.js` 为准；调数值不用改技能代码。
@@ -65,6 +66,14 @@ content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya / rem
 - **壶中银河**：`game.galaxies = [{ owner, team, x, y, rx, ry, life, dmg, every, pull, swirl, grav, leash, yankMs, t, dmgT }]`，在 `Prims.postUpdate`（物理之后）做位置级拉扯：圈内敌方被弱吸 + 拖出 `leash` 后猛拽 `yankMs`，冲刺/被击退放行；圈内非己方弹幕被吸向核心并吞掉（带阻尼螺旋吸入）；每 `every` 对圈内所有敌人结算伤害；任意时停生效期间整体冻结。
 - **火柱与跃起砸地（凯风快晴）**：`game.erupts = [{ x, y, halfW, halfH, dmg, delay, dur, t, fired }]`（矩形判定，延迟到点喷发一次），`Prims.jumpSlam/landSlam` 让单位进入 `u.air`：摘掉碰撞掩码、速度清零、AI 不接管（`AI.updateUnit` 提前返回）、`applyDamage` 对 `u.air` 返回 0（空中无敌），到时落到落点并砸出范围伤害 + 火柱。
 - **限时强化（无双风神）**：`u.haste = { until, spdMul, atkCdMul, touchDmg, touchCd, touchRec }`，`Game.speedOf` 乘 `spdMul`，`AI.tryAttack` 把 `atkCdMul` 乘在本次普攻冷却上，`Prims.updateHastes` 每帧处理残影通知与贴身追加伤害（按目标各自记冷却）；到时自动清空。
+- **人偶（爱丽丝）**：`game.dolls` 是伪单位（同向日葵：进 `hittables`、不进 `units`、假 `body`、不参与索敌与击退）；`core/skill-entities` 驱动飞行 / 自走 / 开火（上海追踪弹、蓬莱激光走 `beam` 的 `from` 开火点）/ 到寿 / 爆弹结算（被击破按 `halfOnDeath` 半伤，爆炸顺带清对手人偶）。
+- **召唤（四重存在 / 净颇梨之镜）**：`Game.spawnSummon(owner, def, x, y)` 建完整 clone 单位（有物理体、会吃索敌与伤害），`def.clone` 不计入胜负与到点求和；到期自动消散；镜像复制对手 `def` 字段与技能表（函数引用复用），不抄 shiki_mirror / phoenix / satori_recall。
+- **不死鸟**：在 `Game.kill` 最先拦截（`phoenixUsed` 每人一次）→ `phoenix()` 炸开只击退（dmg 0）并把单位置为 `dead + reviveAt`（火茧中不可索敌、不吃伤害）；`Game.step` 开头 `revivePhoenix()` 原地重建物理体并挂 `reviveBuff / flameDrain / aura / rage`：加速由 `speedOf` 读、普攻伤害走 `u.atkNow`、自燃在 step 里计时扣血（时停暂停）、灼烧走 `Entities.updateAuras`、狂化在 `AI.updateUnit` 跳过疲劳/撤离并放大 `engagePad`。
+- **十王审判 / 永夜归返**：`applyDamage` 在扣血后把敌方伤害记入 `tgt.judgement.recorded`（`noJudge` 不记）；`Game.settleJudgement` 到期返还（时停期间延后），伤害统计归「十王审判」。`永夜归返` 用 `inst.hist` 记血量历史（`hpTrackMs` 触发，`trackHpHist / hpHistAt`），返还回退到 `rewindMs` 之前。
+- **本我解放**：爱心投射物带 `tag:'koishi_heart'`、`slowAt / slowMs / slowTo`（减速后转游荡）与 `pull`（换向偏对手）、`hitLeft / rearmMs`、`bounce`；`u.veil` 期间 `nearestEnemy / enemyOf / AI` 全部跳过她（`veilWalk` 随机游走）、不能施放技能；`Game.unveil` 现身并（按 `recallDelay`）调 `Entities.recallHearts` 把爱心掉头（清命中表、锁施法者、`recall` 贴到人即吸掉）。
+- **狂视调律 / 幻胧月睨**：`Entities.spawnEcho` 虚影只是第二个开火点（不在 `units`）；子弹用 `delay` 同线先后出膛。疯狂在 `applyDamage` 统一叠层：攻击方技能表里有 `madMax` 的命中即 `Skills.madAdd`（`dmgOutMul` 加输出、`dot` 每跳掉血，状态上限 `stack` 封顶，raw 不叠）。
+- **暴乱神签**：`Entities.spawnSlip` 按 `delay → fly → hold` 排队，炸开那一帧回调技能自己的结算；档位表/概率全在数据 `slip`，三签同卦由技能在最后一张结算后判。
+- **境界波 / 废弃列车**：`Entities.spawnWave` 同心波纹 + 撞墙折回镜像弧（`hitMax` 限次）；`Entities.spawnGap` 纯视觉隙间；`Entities.spawnTrain` 矩形车体（沿行驶方向 `len`、横向 `hw`）撞中一次伤害并把目标 `trainPush` 钉在车头推到墙（期间 `stunned`、AI 不接管），松手后车继续飞出边界。
 
 ## 页面壳（多页面 + 共享草稿）
 
@@ -105,10 +114,10 @@ play.html    对局      只认 URL 里的 MatchDescriptor（没带队伍时回�
 - **P2 核心切片**（无渲染完成 · v0.2.0）：`content/roster`、`core/game`（单位/物理/伤害/普攻/判胜/事件/统计）、`core/ai`（漫游+缠斗）、`core/sim` + `tools/sim.js`；固定种子可逐帧复现。
 - **P2b 最小渲染**（已实现 · 待验收）：`render/fx`（事件驱动特效，只用视觉随机流）、`render/renderer`（固定 1080×1440 输出、立绘/血条/HUD/结算）、`app/play`（固定步进 rAF 循环、R/点击重开、结算叠加层）、`play.html`、`tools/smoke-browser.js`（无依赖 CDP 冒烟，支持 `--pre` 注入）。
 - **P2c 多页面壳**（已实现 · 待验收）：`index.html` 主界面（模式卡片）、`setup.html` 阵容设置（`content/modes` 模板驱动）、`content/mutations` + 异变数据、`app/session`（草稿持久化与链接互转）；旧直链 `index.html?t=...` 自动转到 `play.html`。
-- **P3 内容迁入**（进行中 · P3a 已实现待验收）：
+- **P3 内容迁入**（技能已全部迁入 · 38/38 待验收）：
   - P3a 技能运行时与原语：`core/skill-registry`、`core/skill-primitives`（投射物 / 光束 / 范围 / 突进）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、首批 5 个技能（灵梦 阴阳玉·梦想封印、魔理沙 魔炮、咲夜 投掷飞刀·时间停止）、渲染增加弹幕与技能冷却点、fx 增加光束 / 起手 / 领域特效。
-  - P3b 技能迁移（进行中）：已迁入 21 个技能（蕾米莉亚 冈格尼尔·红雾、妖梦 瞬步斩·十字斩、恋 地底蔷薇、魔理沙 流星雨、幽幽子 死枪·无寿国、永琳 弓与箭·壶中银河、幽香 双重魔炮·花鸟风月、芙兰 莱瓦汀、文 红叶扇风·无双风神、妹红 凯风快晴）；红雾「每人独立」、地底蔷薇「每次施放独立实例」均为非唯一改造。原语新增吸血弹 / 穿透突进 / 游荡弹与限次命中回气 / 光束自定义开火点 / 扇形横扫（`arcDamage`）/ 红雾实例 / 蔷薇边界（`postUpdate`）/ 延时区域轰炸（`spawnAoe`）/ 锁定刀光（`spawnSlash`）/ 向日葵 / 壶中银河 / 火柱 / 跃起砸地 / 限时强化，渲染新增蔷薇圈、红雾色罩、箭矢、蝶弹、幽灵、弧形风刃、向日葵、银河漩涡、火墙与空中偏移，fx 新增刀光残影、落点冲击环、分身出场、扇形横扫、起跳落地、花的生长与打落、残影特效。
-  - 之后：其余 25 个技能模板逐个迁入（再遇到全局唯一按「改非唯一，先与用户确认口径」处理）、异变三层钩子（`content/mutations` 数据已就绪，引擎消费待接）、N 队通用化收尾。
+  - P3b 技能迁移（38/38 全部完成）：已迁入 38 个技能（19 个角色全覆盖）；红雾「每人独立」、地底蔷薇「每次施放独立实例」、时间停止「全局非唯一」均为非唯一改造。原语新增吸血弹 / 穿透突进 / 游荡弹与限次命中回气 / 减速转游荡与弱追踪 / 光束自定义开火点 / 扇形横扫（`arcDamage`）/ 红雾实例 / 蔷薇边界（`postUpdate`）/ 延时区域轰炸（`spawnAoe`）/ 锁定刀光（`spawnSlash`）/ 向日葵 / 壶中银河 / 火柱 / 跃起砸地 / 限时强化，以及 `core/skill-entities`（人偶 / 残影 / 结界波 / 竖墙 / 神签 / 列车 / 隙间 / 爱心回收 / 护体）；渲染新增对应绘制（人偶 / 残影 / 隙间 / 结界波 / 光柱海浪 / 列车 / 神签 / 火茧 / 护体 / 半透明隐身与分身），fx 新增刀光残影、落点冲击环、分身出场、扇形横扫、起跳落地、花的生长与打落、残影特效。
+  - 之后：异变三层钩子（`content/mutations` 数据已就绪，引擎消费待接）、N 队通用化收尾（3–4 队与多异变实跑）。
 - **P4 表现层**：渲染按层/实体拆分注册，音频、伤害统计、HUD、图鉴 / 编辑器 / 视频导出页（作为主界面次入口接入壳）。
 - **P5 视频管线**：视频导出模式（固定步进逐帧、离线音轨、批量、meta.json、版本化）。
 - **P6 性能与清理**：渲染热点优化、旧版对照验收、文档收尾。

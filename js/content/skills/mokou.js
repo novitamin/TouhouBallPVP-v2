@@ -67,4 +67,36 @@ function (Registry, Prims, U) {
       });
     }
   });
+
+  /* --- 不死鸟：被动，每人一次（phoenixUsed 存在单位身上）。
+     首次致死不判负：原地炸开（dmg=0 时只击退）→ 火茧 resurrectMs → 带火复活：
+     移速 ×spdMul、普攻抬到 atkAfter、自燃掉血、贴身灼烧、狂化追击。
+     真正的触发与结算在 Game.kill / phoenix / revivePhoenix，这里只登记参数。 --- */
+  Registry.register({
+    id: 'phoenix',
+    name: '不死鸟',
+    desc: '首次阵亡不判负，原地炸开，2 秒后带火复活（更快、自燃、贴身灼烧）',
+    cd: 0,
+    cast: 0,
+    range: 0,
+    dmg: 40,
+    blastR: 260,
+    knock: 16,
+    reviveMs: 2000,
+    reviveHp: 500,
+    spdMul: 1.5,
+    atkAfter: 20,
+    drain: 15,
+    drainEvery: 500,
+    drainColor: '#ff8a3d',
+    auraDmg: 10,
+    auraEvery: 500,
+    auraR: 40,
+    auraColor: '#ff6a12',
+    enrage: true,
+    ragePad: 620,
+    passive: true,
+    color: '#ff6a12',
+    want: function () { return false; }
+  });
 });

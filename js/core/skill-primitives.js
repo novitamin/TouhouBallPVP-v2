@@ -55,6 +55,17 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       hitLeft: opt.hitLeft === undefined ? -1 : opt.hitLeft,
       rearmMs: opt.rearmMs || 420,
       rearm: 0,
+      /* 弱追踪（爱心）：游荡换向时朝目标偏 pull 比例 */
+      pull: opt.pull || 0,
+      noRetarget: !!opt.noRetarget,
+      /* 减速→游荡（爱心 / 玉枝）：先直飞 slowAt，再 slowMs 压到 slowTo、转游荡 */
+      slowAt: opt.slowAt || 0,
+      slowMs: opt.slowMs || 0,
+      slowTo: opt.slowTo === undefined ? 0 : opt.slowTo,
+      slowT: 0,
+      v0: opt.v0 || Math.sqrt((opt.vx || 0) * (opt.vx || 0) + (opt.vy || 0) * (opt.vy || 0)) || opt.speed || 0,
+      tag: opt.tag || '',
+      recall: false,
       hitList: [],
       dead: false
     };
@@ -107,7 +118,20 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
         p.turnT -= ms;
         if (p.turnT <= 0) {
           p.turnT = p.turnEvery;
-          p.turnAng = Math.atan2(p.vy, p.vx) + g.rng.range(-2.4, 2.4);
+          var wAng = Math.atan2(p.vy, p.vx) + g.rng.range(-2.4, 2.4);
+          if (p.pull > 0 && !p.recall) {
+            var wt = (p.target && !p.target.dead)
+              ? p.target
+              : (p.noRetarget ? null : g.enemyOf(p.team, p.x, p.y));
+            if (wt) {
+              var wTo = Math.atan2(wt.body.position.y - p.y, wt.body.position.x - p.x);
+              var wDif = wTo - wAng;
+              while (wDif > Math.PI) wDif -= Math.PI * 2;
+              while (wDif < -Math.PI) wDif += Math.PI * 2;
+              wAng += wDif * Math.min(1, p.pull);
+            }
+          }
+          p.turnAng = wAng;
         }
         var curA = Math.atan2(p.vy, p.vx);
         var difA = p.turnAng - curA;
@@ -136,6 +160,7 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
         }
       } else if (p.homing > 0) {
         var t = (p.target && !p.target.dead) ? p.target : null;
+        if (!t && !p.noRetarget && !p.recall && g.enemyOf) t = g.enemyOf(p.team, p.x, p.y);
         if (t) {
           var want = U.norm(U.sub(t.body.position, { x: p.x, y: p.y }));
           var cur = U.norm({ x: p.vx, y: p.vy });
@@ -151,6 +176,36 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
 
       p.x += p.vx * dt;
       p.y += p.vy * dt;
+
+      /* 被动减速 → 转游荡：先按出膛速度直飞 slowAt，再用 slowMs 压到 slowTo */
+      if (p.slowAt > 0) {
+        p.slowAt -= ms;
+        if (p.slowAt <= 0) p.slowT = p.slowMs || 1;
+      }
+      if (p.slowT > 0) {
+        p.slowT -= ms;
+        var sk2 = 1 - Math.max(0, p.slowT) / (p.slowMs || 1);
+        var sp2 = (p.v0 || 0) + (p.slowTo - (p.v0 || 0)) * U.clamp(sk2, 0, 1);
+        var sv2 = Math.atan2(p.vy, p.vx);
+        p.vx = Math.cos(sv2) * sp2;
+        p.vy = Math.sin(sv2) * sp2;
+        if (p.slowT <= 0) {
+          p.speed = p.slowTo;
+          p.wander = 1;
+          p.turnT = 0;
+        }
+      }
+
+      /* 回收完成：贴到施法者身上被吸掉（同队本来就不结算伤害） */
+      if (p.recall) {
+        var ow = p.owner;
+        if (!ow || ow.dead) {
+          p.recall = false;
+        } else if (U.dist(ow.body.position, { x: p.x, y: p.y }) < ow.def.radius + p.r * 0.5) {
+          p.dead = true;
+          continue;
+        }
+      }
 
       /* 撞墙：有反弹次数就反，没有就消失 */
       var wall = false;
