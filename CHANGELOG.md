@@ -1,6 +1,6 @@
 # Changelog
 
-## 未发布（P3b 技能迁移第四批，待验收）
+## v0.8.0 — 2027-01-01
 
 - 技能迁移：幽香「花鸟风月」（铺花轨迹：向日葵可被打掉、回血/掉血/减速）、永琳「壶中银河」（椭圆漩涡：吸人 / 吸弹 / 每秒结算）、妹红「凯风快晴」（跃起无敌 + 落地冲击 + 延迟火柱）、文「无双风神」（限时强化：移速 / 普攻间隔 / 残影 / 贴身伤害），累计已迁入 21 / 38 个技能
 - 原语：向日葵（`spawnFlower` / `flowerCovers` / `breakFlower`，进 `hittables` 可被弹幕、光束、范围打到）、壶中银河（`spawnGalaxy`，物理后位置级拉扯 + 吸弹 + 每 every 结算）、火柱（`spawnErupt`）、跃起砸地（`jumpSlam` / `landSlam`，空中无敌且 AI 不接管）；强化状态 `u.haste`（`Game.speedOf` 读 spdMul、`AI.tryAttack` 读 atkCdMul、贴身追加伤害）；花田减速标记 `u.flowerSlow`
