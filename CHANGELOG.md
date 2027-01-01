@@ -1,6 +1,6 @@
 # Changelog
 
-## 未发布（P2b + P2c，待验收）
+## v0.3.0 — 2027-01-01
 
 - P2b 最小渲染：`render/fx`、`render/renderer`（1080×1440 固定输出）、`app/play` 固定步进主循环、`tools/smoke-browser.js`
 - P2c 多页面壳：
