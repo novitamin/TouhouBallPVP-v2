@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>角色 / 技能编辑器 · 东方弹球 PVP v2</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="page-editor">
+  <header class="bar">
+    <a class="bar-back" href="index.html">← 主界面</a>
+    <div class="bar-title">
+      <h1>角色 / 技能编辑器</h1>
+      <span id="ed-status">读取中…</span>
+    </div>
+    <nav class="bar-links" id="ed-actions">
+      <a href="codex.html">图鉴</a>
+      <button id="ed-issues-btn" type="button" hidden>校验问题</button>
+      <button id="ed-discard" type="button">放弃草稿</button>
+      <button id="ed-connect" type="button">连接数据文件…</button>
+      <button id="ed-save" type="button">保存到文件</button>
+      <button id="ed-download" type="button">下载副本</button>
+    </nav>
+  </header>
+
+  <main class="editor">
+    <aside class="ed-side">
+      <input id="ed-search" class="ed-search" type="search" placeholder="搜索角色…" autocomplete="off">
+      <div id="ed-list" class="ed-list"></div>
+      <button id="ed-add-char" type="button">+ 新增角色</button>
+    </aside>
+    <section id="ed-detail" class="ed-detail"></section>
+  </main>
+
+  <div id="ed-issue-panel" hidden>
+    <div class="ed-issue-head">
+      <span>校验问题</span>
+      <button id="ed-issue-close" type="button">关闭</button>
+    </div>
+    <div id="ed-issue-list" class="ed-issue-list"></div>
+  </div>
+
+  <script src="js/data/characters-data.js"></script>
+  <script src="js/data/mutations-data.js"></script>
+  <script src="js/manifest.js"></script>
+  <script src="js/kernel.js"></script>
+  <script>window.TBP_ENTRY = 'app/editor';</script>
+  <script src="js/platform/loader.js"></script>
+</body>
+</html>

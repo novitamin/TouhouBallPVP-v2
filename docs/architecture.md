@@ -81,14 +81,19 @@ content/skills/<角色>.js 各角色技能模板（19 个角色、38 个技能�
 页面之间不共享 JS 内存，靠 `app/session` 的草稿（localStorage `tbp.v2.draft`）+ URL 参数传状态。
 
 ```
-index.html   主界面    模式卡片（可用 → setup.html?mode=<id>；未开放置灰占位）+ 次入口（占位）
+index.html   主界面    模式卡片（可用 → setup.html?mode=<id>；未开放置灰占位）+ 次入口（图鉴 / 编辑器）
    │         兜底：带 ?t= / ?p1= / ?seed= / ?mode= / ?mut= 打开时 → replace 到 play.html（旧直链 / 脚本链接）
    ▼
 setup.html   阵容设置  所有模式共用：赛制 → 队伍与角色 → 异变 → 种子 → 启动链接；由 mode 模板控制显示与锁定
-   │         链接可带入配置：setup.html?mode=custom&t=...&mut=...&seed=...
+   │         链接可带入配置：setup.html?mode=custom&t=...&mut=...&seed=...（顶栏可跳图鉴 / 编辑器）
    ▼
-play.html    对局      只认 URL 里的 MatchDescriptor（没带队伍时回退到草稿）；固定步进 rAF，结算叠加层三按钮
+play.html    对局      只认 URL 里的 MatchDescriptor（没带队伍时回退到草稿）；固定步进 rAF，右上角时间/存活 HUD，结算叠加层三按钮
                        直接进对局：play.html?t=reimu|marisa&seed=1&mut=hp_double（录制 / 脚本入口）
+
+codex.html   角色图鉴  只读：content/codex 纯函数把 characters × skill-schema 拼成展示数据；
+                       左列表 + 右详情（属性相对条 / AI 性格条 / 技能卡），搜索 + ?char= 深链，页签切异变总表
+editor.html  编辑器    content/editor-model 纯逻辑内核（草稿 / 校验 / 增删 / serialize 往返逐字节一致）+
+                       app/editor 页面（localStorage 草稿、File System Access 写回 characters-data.js、校验问题定位）
 ```
 
 - 模式模板字段：`teamOptions / sizeOptions / defaultTeams / defaultSize / fill('default'|'random') / muts{min,max,def} / rerollCell / rerollAll / available`。

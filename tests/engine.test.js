@@ -74,7 +74,9 @@ module.exports = function (t, env) {
     assert.ok(skills.length > 0, 'P3 起 fight 模式应当放出技能');
     hits.forEach(x => {
       assert.eq(x.crit, false);
-      assert.eq(x.amount, x.team === 0 ? 20 : 10);
+      /* 普攻伤害读角色数据（编辑器改数值后测试仍成立），team0=reimu team1=marisa */
+      const atk = [Chars.get('reimu').atk, Chars.get('marisa').atk];
+      assert.eq(x.amount, atk[x.team]);
     });
 
     /* 伤害统计与事件逐项对账（普攻计入 basic，技能计入 map，total 为两者之和） */
@@ -88,14 +90,15 @@ module.exports = function (t, env) {
     assert.eq(skillSum(r.dmgStats[1]), skills.filter(x => x.team === 1).reduce((s, x) => s + x.amount, 0));
     /* 败者受到的伤害 ≥ 其初始血量（最后一击可能溢出） */
     const taken = r.dmgStats[r.winner].total;
-    assert.ok(taken >= (loser === 0 ? 1000 : 1000), '胜者总输出应打空败者血量');
+    const loserHp = Chars.get(loser === 0 ? 'reimu' : 'marisa').hp;
+    assert.ok(taken >= loserHp, '胜者总输出应打空败者血量');
   });
 
   t('mode move：只走位不造成伤害，到点平手', () => {
     const r = Sim.runOne(desc('?t=reimu|marisa&mode=move'), { seed: 1, rules: { timeLimit: 3000 } });
     assert.eq(r.byTimeout, true);
     assert.eq(r.winner, -1);
-    assert.deepEq(r.hp, [1000, 1000]);
+    assert.deepEq(r.hp, [Chars.get('reimu').hp, Chars.get('marisa').hp]);
     assert.eq(r.dmgStats[0].total, 0);
     assert.eq(r.dmgStats[1].total, 0);
     assert.ok(r.ms >= 3000);
@@ -114,7 +117,7 @@ module.exports = function (t, env) {
     assert.eq(r.dmgStats[1].basic.n, 0);
     assert.ok(dmg.length > 0, '技能应当造成伤害');
     dmg.forEach(x => assert.eq(x.kind, 'skill'));
-    assert.ok(r.hp[0] < 1000 && r.hp[1] < 1000);
+    assert.ok(r.hp[0] < Chars.get('marisa').hp && r.hp[1] < Chars.get('marisa').hp);
     assert.ok(r.dmgStats[0].map['魔炮'] && r.dmgStats[0].map['魔炮'].dmg > 0, '魔炮应计入技能统计');
   });
 

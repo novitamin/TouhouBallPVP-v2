@@ -6,16 +6,19 @@
 
 ## 当前状态
 
-Phase 0–3 已完成（v0.9.0）；**P3 技能迁移全部完成**（技能运行时 + 38 / 38 个技能全部迁入）。下一阶段规划见 [docs/next-stage.md](docs/next-stage.md)（主界面 UI 优化 / 角色图鉴 / 角色与技能编辑器）。
+Phase 0–3 已完成（v0.9.0）；P3 技能迁移 38 / 38 全部完成。主界面 UI 打磨、角色图鉴、角色 / 技能编辑器已在本阶段实现（待验收）。规划文档见 [docs/next-stage.md](docs/next-stage.md)。
 
 ### 页面与流程
 
 ```
-index.html   主界面（模式卡片：快速对战 / 自定义对战 / 随机大乱斗 / 视频导出[占位]）
+index.html   主界面（模式卡片：快速对战 / 自定义对战 / 随机大乱斗 / 视频导出[占位]；次入口：图鉴 / 编辑器）
    ↓
-setup.html   阵容设置（赛制 → 队伍与角色 → 异变 → 种子 → 开始对战）
+setup.html   阵容设置（赛制 → 队伍与角色 → 异变 → 种子 → 开始对战；顶栏可跳图鉴 / 编辑器）
    ↓
-play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / 调整阵容 / 回主界面）
+play.html    对局（固定步进主循环 + 右上角时间/存活 HUD + 结算叠加层：再来一局 / 调整阵容 / 回主界面）
+
+codex.html   角色图鉴（只读：角色卡列表 + 详情属性 / AI / 技能卡，搜索与 ?char= 深链，页签可切异变总表）
+editor.html  角色 / 技能编辑器（草稿 + 校验 + 写回 js/data/characters-data.js）
 ```
 
 - 双击 `index.html` 即主界面；没有 `?seed=` 时每局随机换种子，固定种子则每次重开同一局
@@ -25,9 +28,9 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 选人草稿存在 localStorage（`tbp.v2.draft`），刷新 / 回到 setup 不丢；模式模板定义在 `js/content/modes.js`
 - 命令行无渲染跑局：`node tools/sim.js`
 - 浏览器自动冒烟：`node tools/smoke-browser.js`（`--url` / `--wait` / `--shot` / `--eval` / `--pre`）
-- 测试：`node tests/run.js`（118 项）
+- 测试：`node tests/run.js`（136 项）
 
-> 尚未实现：异变对局效果、音频、角色图鉴页、角色 / 技能编辑器页、视频导出。下一阶段准备见 [docs/next-stage.md](docs/next-stage.md)。详见 [docs/architecture.md](docs/architecture.md)。
+> 尚未实现：异变对局效果、音频、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
 
 已完成模块：
 
@@ -45,11 +48,11 @@ js/
   manifest.js     模块清单（唯一加载顺序来源，测试与浏览器共用）
   platform/       平台层：脚本加载器、入口引导
   core/           引擎核心：config / math / rng / events / match-descriptor / game / ai / sim / 技能运行时（skill-registry / skill-primitives / skill-entities / skills）
-  content/        内容层：角色、技能 schema、阵容、异变、模式、skills/（各角色技能模板）
+  content/        内容层：角色、技能 schema、阵容、异变、模式、codex（图鉴数据）、editor-model（编辑器内核）、skills/（各角色技能模板）
   data/           纯数据：characters-data.js / mutations-data.js
   render/         渲染层：fx（事件驱动的特效）/ renderer（Canvas 2D）
   audio/          音频层（待建）
-  app/            页面与外壳：session（草稿）/ home（主界面）/ setup（阵容设置）/ play（对局）
+  app/            页面与外壳：session（草稿）/ home（主界面）/ setup（阵容设置）/ play（对局）/ codex（图鉴）/ editor（编辑器）
 assets/
   chara/          角色立绘（已入库）
   audio/          音频素材（不入库，本地自备）
@@ -59,6 +62,8 @@ tools/            命令行工具：sim（无渲染跑局）/ smoke-browser（�
 index.html        主界面入口
 setup.html        阵容设置入口
 play.html         对局入口
+codex.html        角色图鉴入口
+editor.html       角色 / 技能编辑器入口
 css/              页面样式
 ```
 
