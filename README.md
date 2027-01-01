@@ -12,7 +12,15 @@ Phase 0–1 地基阶段：
 - 通用底层模块：配置、数学、随机（逻辑流与视觉流分离）、事件总线、对阵描述（MatchDescriptor）
 - 技能 schema 单源（`js/content/skill-schema.js`）：38 个技能的默认值、专属字段（原 SKILL_EXTRA）、行文案（原 SKILL_LABEL）合并到一份数据，编辑器与校验共用
 - 角色数据接入与校验（`js/content/characters.js`）：角色字段 + 技能字段/未知技能 id 统一校验
-- 测试：`node tests/run.js`（47 项）
+Phase 2 引擎切片（无渲染）：
+
+- 角色 -> 开局定义：`content/roster`（未知角色报错、技能套 schema 默认值、镜像对局各自独立）
+- 对局引擎 `core/game`：任意队伍数、Matter 物理、伤害管线、普攻、击杀判胜、到点按队求和、伤害统计、事件广播
+- 走位/普攻 AI `core/ai`：漫游与缠斗状态机（无技能部分）
+- 模拟器 `core/sim` + 命令行 `node tools/sim.js`（固定种子逐帧复现）
+- 测试：`node tests/run.js`（58 项）
+
+> 本阶段还没有渲染页面与技能；下一步接最小渲染与 `index.html` 入口。
 
 游戏入口页面与对局引擎将在后续里程碑加入，见 [docs/architecture.md](docs/architecture.md)。
 

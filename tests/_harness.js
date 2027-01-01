@@ -1,39 +1,7 @@
-/* tests/_harness.js — 零依赖测试环境：在 vm 沙箱里按 manifest 加载模块 */
+/* tests/_harness.js — 测试环境：沙箱加载 + 断言工具 */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
-const vm = require('vm');
-
-const ROOT = path.resolve(__dirname, '..');
-
-function createEnv(opt) {
-  opt = opt || {};
-  const sandbox = {
-    console,
-    setTimeout,
-    clearTimeout,
-    setInterval,
-    clearInterval,
-    performance: { now: () => Date.now() }
-  };
-  sandbox.window = sandbox;
-  sandbox.globalThis = sandbox;
-  const ctx = vm.createContext(sandbox);
-
-  function load(rel) {
-    const file = path.join(ROOT, rel);
-    vm.runInContext(fs.readFileSync(file, 'utf8'), ctx, { filename: rel });
-  }
-
-  load('js/kernel.js');
-  load('js/manifest.js');
-  if (!opt.noData) load('js/data/characters-data.js');
-  if (opt.characters) sandbox.CHARACTERS = opt.characters;
-  (sandbox.TBP_MANIFEST || []).forEach(load);
-
-  return { ctx, window: sandbox, TBP: sandbox.TBP, load };
-}
+const sandbox = require('../tools/sandbox');
 
 function fail(msg) { throw new Error(msg); }
 
@@ -59,4 +27,4 @@ const assert = {
   }
 };
 
-module.exports = { createEnv, assert, ROOT };
+module.exports = { createEnv: sandbox.createEnv, assert, ROOT: sandbox.ROOT };

@@ -14,5 +14,9 @@ window.TBP_MANIFEST = [
   'js/core/events.js',
   'js/core/match-descriptor.js',
   'js/content/skill-schema.js',
-  'js/content/characters.js'
+  'js/content/characters.js',
+  'js/content/roster.js',
+  'js/core/ai.js',
+  'js/core/game.js',
+  'js/core/sim.js'
 ];

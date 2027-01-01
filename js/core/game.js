@@ -1,0 +1,550 @@
+/* =========================================================
+ * js/core/game.js — 确定性对局引擎（模块 core/game）
+ * ---------------------------------------------------------
+ * P2 切片：任意队伍数的单位、Matter 物理、漫游/缠斗 AI、普攻、伤害、
+ * 击杀判胜、到点按队求和判胜、事件广播、伤害统计。
+ * 技能逻辑（P3）与渲染（之后）不在这里：本模块不碰 DOM / Canvas / Audio，
+ * 只通过事件总线向外通知（'attack' / 'damage' / 'death' / 'roundOver'）。
+ *
+ * 确定性约定：
+ *   · 一切影响对局的随机只走 this.rng（RNG.create(seed) 的 mulberry32）
+ *   · 所有计时用传入的 ms（固定 1000/60），不读系统时钟
+ *   · 同一 描述(队伍+模式) + 种子 → 同一结果（胜负 / 血量 / 帧数 / 事件序列）
+ * ========================================================= */
+TBP.define('core/game', ['core/config', 'core/math', 'core/rng', 'core/events', 'content/roster', 'core/ai'],
+function (C, U, RNG, Events, Roster, AI) {
+  'use strict';
+
+  var M = window.Matter;
+  if (!M) throw new Error('[TBP] 缺少 Matter.js：请先加载 vendor/matter.min.js');
+
+  var MODES = { move: true, skill: true, fight: true };
+
+  /* ============ 构造 ============ */
+  function Game(o) {
+    this.config = C;
+    this.descriptor = o.descriptor;
+    this.mode = o.mode;
+    this.rules = o.rules;
+    this.arena = C.arena;
+
+    this.seed = o.seed;
+    this.rng = RNG.create(o.seed);
+    this.bus = o.bus;
+
+    this.teams = o.setup.teams;
+    this.setupErrors = o.setup.errors.slice();
+    this.multiTeam = this.teams.some(function (t) { return t.units.length > 1; });
+
+    this.engine = M.Engine.create({ gravity: { x: 0, y: 0 } });
+    this.world = this.engine.world;
+
+    this.units = [];
+    this.time = 0;
+    this.frames = 0;
+    this.startT = this.rules.startDelay;
+    this.hitstop = 0;
+
+    this.state = 'fight';       /* fight | over */
+    this.winner = 0;            /* 0..N-1 = 队伍下标；-1 = 平手 */
+    this.byTimeout = false;
+    this.overT = 0;
+
+    /* 每队一份伤害统计；每局清零重建 */
+    this.dmgStats = this.teams.map(function () {
+      return { basic: { dmg: 0, color: '#ffffff', n: 0 }, map: {}, casts: {}, total: 0 };
+    });
+
+    this._walls();
+    this._units();
+  }
+
+  /* ============ 场地静态墙 ============ */
+  Game.prototype._walls = function () {
+    var A = this.arena, t = 140;
+    var opt = { isStatic: true, restitution: 0.55, friction: 0.02 };
+    M.Composite.add(this.world, [
+      M.Bodies.rectangle(A.x + A.w / 2, A.y - t / 2, A.w + t * 2, t, opt),
+      M.Bodies.rectangle(A.x + A.w / 2, A.y + A.h + t / 2, A.w + t * 2, t, opt),
+      M.Bodies.rectangle(A.x - t / 2, A.y + A.h / 2, t, A.h + t * 2, opt),
+      M.Bodies.rectangle(A.x + A.w + t / 2, A.y + A.h / 2, t, A.h + t * 2, opt)
+    ]);
+  };
+
+  /* ============ 建单位 ============
+     同队多人沿「朝向对手」的垂直方向并排；单队 1 人时偏移恒为 0。
+     随机消费顺序：出生点抖动 x → y → 初速度 x → y → 普攻初始冷却 → 初始航向。 */
+  Game.prototype._units = function () {
+    var self = this;
+    var A = this.arena;
+    var rng = this.rng;
+    var R = this.rules;
+
+    this.teams.forEach(function (team, ti) {
+      var n = team.units.length;
+
+      var sp = team.spawn || { x: 0.20, y: 0.80 };
+      var bx = A.x + A.w * sp.x;
+      var by = A.y + A.h * sp.y;
+
+      /* 对手大概在哪：其他所有队伍出生点的均值（2 队时就是另一队的出生点） */
+      var ox = 0, oy = 0, cnt = 0;
+      self.teams.forEach(function (t, j) {
+        if (j === ti) return;
+        var s = t.spawn || { x: 0.80, y: 0.20 };
+        ox += A.x + A.w * s.x;
+        oy += A.y + A.h * s.y;
+        cnt++;
+      });
+      if (cnt) { ox /= cnt; oy /= cnt; } else { ox = bx; oy = by; }
+
+      var axx = ox - bx, axy = oy - by;
+      var al = Math.sqrt(axx * axx + axy * axy) || 1;
+      var pxn = -axy / al, pyn = axx / al;
+
+      var rMax = 0;
+      team.units.forEach(function (d) { if (d.radius > rMax) rMax = d.radius; });
+      var step = rMax * 2 + 30;
+
+      team.units.forEach(function (def, i) {
+        var off = i - (n - 1) / 2;
+        var x = U.clamp(bx + pxn * off * step + rng.range(-14, 14),
+          A.x + def.radius + 12, A.x + A.w - def.radius - 12);
+        var y = U.clamp(by + pyn * off * step + rng.range(-10, 10),
+          A.y + def.radius + 12, A.y + A.h - def.radius - 12);
+
+        var body = M.Bodies.circle(x, y, def.radius, {
+          restitution: R.restitution,
+          friction: 0.01,
+          frictionAir: R.frictionAir,
+          density: 0.001
+        });
+        M.Body.setVelocity(body, { x: rng.range(-1.5, 1.5), y: rng.range(-1.5, 1.5) });
+        M.Composite.add(self.world, body);
+
+        var c = def.ai || {};
+        var toFoe = Math.atan2(oy - y, ox - x);
+        var ang = c.style === 'ranged'
+          ? toFoe + Math.PI / 2 * (rng.next() < 0.5 ? 1 : -1) + rng.range(-0.3, 0.3)
+          : toFoe + rng.range(-0.35, 0.35);
+
+        var u = {
+          def: def,
+          team: ti,
+          body: body,
+          hp: def.hp,
+          hpMax: def.hp,
+          cd: rng.range(260, 720),
+          recover: 0,
+          flash: 0,
+          dead: false,
+          status: [],
+          target: null,
+          lastHitAt: -1,
+          atkNow: 0,
+          veil: null,
+          ai: {
+            mode: 'roam',
+            heading: { x: Math.cos(ang), y: Math.sin(ang) },
+            knockT: -1,
+            wasKnocked: false,
+            engageT: 0,
+            fatigue: 0,
+            fatigueT: 0,
+            calmUntil: 0,
+            bounces: 0,
+            lastMeet: 0
+          }
+        };
+        self.units.push(u);
+      });
+    });
+  };
+
+  /* ============ 查询 ============ */
+  Game.prototype.alive = function (team) {
+    return this.units.filter(function (u) { return !u.dead && u.team === team; });
+  };
+
+  Game.prototype.nearestEnemy = function (u) {
+    var best = null, bd = Infinity, i, o, d;
+    for (i = 0; i < this.units.length; i++) {
+      o = this.units[i];
+      if (o.dead || o.team === u.team || o.veil) continue;
+      d = U.dist(o.body.position, u.body.position);
+      if (d < bd) { bd = d; best = o; }
+    }
+    return best;
+  };
+
+  /* 选目标（多单位对局）：没有队友或敌人不足 2 个时 = nearestEnemy；
+     有队友时做简单的分工 + 迟滞，纯确定性比较，不掷骰子 */
+  Game.prototype.pickTarget = function (u) {
+    var i, j, o;
+    var foe = this.nearestEnemy(u);
+    if (!foe) return null;
+
+    var foes = [], allies = 0;
+    for (i = 0; i < this.units.length; i++) {
+      o = this.units[i];
+      if (o.dead || o.veil) continue;
+      if (o.team === u.team) {
+        if (o !== u && !o.def.clone) allies++;
+      } else {
+        foes.push(o);
+      }
+    }
+    if (allies === 0 || foes.length < 2) return foe;
+
+    var cur = (u.target && !u.target.dead && u.target.team !== u.team && !u.target.veil) ? u.target : null;
+    var best = null, bestScore = Infinity, curScore = Infinity;
+
+    for (i = 0; i < foes.length; i++) {
+      var e = foes[i];
+      var dMe = U.dist(e.body.position, u.body.position);
+      var dAlly = Infinity;
+      for (j = 0; j < this.units.length; j++) {
+        var a = this.units[j];
+        if (a === u || a.dead || a.veil || a.team !== u.team || a.def.clone) continue;
+        var da = U.dist(e.body.position, a.body.position);
+        if (da < dAlly) dAlly = da;
+      }
+      /* 队友明显更近 → 加惩罚让我去打另一个；40 的等距死区避免互相让 */
+      var score = dMe + (dAlly < dMe - 40 ? 520 : 0);
+      if (score < bestScore) { bestScore = score; best = e; }
+      if (e === cur) curScore = score;
+    }
+    /* 迟滞：新目标没有明显更划算就继续打原来那个 */
+    if (cur && best !== cur && curScore - bestScore < 260) return cur;
+    return best || foe;
+  };
+
+  Game.prototype.hittables = function () {
+    return this.units;
+  };
+
+  /* ============ 状态 / 速度 ============ */
+  Game.prototype.speedOf = function (u) {
+    var m = 1;
+    for (var i = 0; i < u.status.length; i++) {
+      if (u.status[i].spdMul) m *= u.status[i].spdMul;
+    }
+    return u.def.speed * m;
+  };
+
+  Game.prototype.stunned = function (u) {
+    for (var i = 0; i < u.status.length; i++) {
+      if (u.status[i].stun) return true;
+    }
+    return false;
+  };
+
+  Game.prototype.addStatus = function (u, st) {
+    st.until = this.time + st.ms;
+    st.t0 = this.time;
+    u.status.push(st);
+    return st;
+  };
+
+  /* 持续伤害（DoT）结算 + 到期摘除；DoT 走 raw 绕开减伤层 */
+  Game.prototype.tickStatus = function (u, ms) {
+    if (u.status.length) {
+      for (var j = 0; j < u.status.length && !u.dead; j++) {
+        var s = u.status[j];
+        if (!s.dot) continue;
+        var every = s.dotEvery || 1000;
+        s.dotT = (s.dotT || 0) + ms;
+        while (s.dotT >= every && !u.dead) {
+          s.dotT -= every;
+          this.applyDamage(s.src || u, u, s.dot, {
+            kind: 'skill', skill: s.skill || null, color: s.color, raw: true, hitstop: 20
+          });
+        }
+      }
+    }
+    for (var i = u.status.length - 1; i >= 0; i--) {
+      if (this.time >= u.status[i].until) u.status.splice(i, 1);
+    }
+  };
+
+  /* ============ 伤害管线 ============
+     伤害加成顺序与旧版一致：
+       skillDmgMul(攻方·仅技能) → vulnMul(受方) → guardMul(受方) → dmgOutMul(攻方)
+       → 暴击 roll → 浮动 roll → 扣血 → 击退 → hitstop → 事件 → 击杀判定 */
+  Game.prototype.applyDamage = function (src, tgt, amount, opt) {
+    opt = opt || {};
+    if (!tgt || tgt.dead) return 0;
+
+    var i, hi, vi, gi, oi;
+    if (opt.kind !== 'hit' && !opt.raw && src && src.status && src.status.length) {
+      var hm = 1;
+      for (hi = 0; hi < src.status.length; hi++) {
+        if (src.status[hi].skillDmgMul) hm *= src.status[hi].skillDmgMul;
+      }
+      if (hm !== 1) amount = amount * hm;
+    }
+    if (!opt.raw && tgt.status && tgt.status.length) {
+      var vm = 1;
+      for (vi = 0; vi < tgt.status.length; vi++) {
+        if (tgt.status[vi].vulnMul) vm *= tgt.status[vi].vulnMul;
+      }
+      if (vm !== 1) amount = amount * vm;
+
+      var gm = 1;
+      for (gi = 0; gi < tgt.status.length; gi++) {
+        if (tgt.status[gi].guardMul) gm *= tgt.status[gi].guardMul;
+      }
+      if (gm !== 1) amount = amount * gm;
+    }
+    if (!opt.raw && src && src.status && src.status.length) {
+      var om = 1;
+      for (oi = 0; oi < src.status.length; oi++) {
+        if (src.status[oi].dmgOutMul) om *= src.status[oi].dmgOutMul;
+      }
+      if (om !== 1) amount = amount * om;
+    }
+
+    var R = this.rules;
+    /* 两次 roll 无论是否启用都消耗逻辑流（与旧版一致，便于对账） */
+    var crit = opt.crit === undefined ? this.rng.next() < R.critChance : opt.crit;
+    var dmg = Math.max(1, Math.round(amount * (1 - R.dmgJitter + this.rng.next() * R.dmgJitter * 2)));
+    if (crit) dmg = Math.round(dmg * R.critMul);
+
+    tgt.hp = Math.max(0, tgt.hp - dmg);
+    tgt.flash = 150;
+    tgt.lastHitAt = this.time;
+
+    var kind = opt.kind === 'hit' ? 'hit' : 'skill';
+    var pal = (src && src.def && src.def.dmgColor) || {};
+    var col = kind === 'hit'
+      ? (pal.hit || '#ffffff')
+      : (opt.dmgColor || pal.skill || opt.color || '#ffe066');
+
+    /* 伤害统计（按来源方队伍累计；技能按技能名归类，普攻归 basic） */
+    if (src && this.dmgStats && this.dmgStats[src.team]) {
+      var st = this.dmgStats[src.team];
+      st.total += dmg;
+      if (kind === 'hit') {
+        st.basic.dmg += dmg;
+        st.basic.n += 1;
+        st.basic.color = col;
+      } else {
+        var skName = (opt.skill && opt.skill.def && opt.skill.def.name)
+          || (opt.skill && opt.skill.name) || '技能';
+        var ent = st.map[skName];
+        if (!ent) ent = st.map[skName] = { dmg: 0, color: col, n: 0 };
+        ent.dmg += dmg;
+        ent.n += 1;
+        ent.color = col;
+      }
+    }
+
+    /* 击退（只对真单位生效）*/
+    if (opt.knock && src && src.body) {
+      var p = tgt.body.position;
+      var dir = U.norm(U.sub(p, src.body.position));
+      if (U.len(dir) < 0.1) {
+        var ra = this.rng.range(0, Math.PI * 2);
+        dir = { x: Math.cos(ra), y: Math.sin(ra) };
+      }
+      var kb = opt.knock * (crit ? 1.4 : 1);
+      M.Body.setVelocity(tgt.body, {
+        x: tgt.body.velocity.x + dir.x * kb,
+        y: tgt.body.velocity.y + dir.y * kb
+      });
+      if (tgt.ai) {
+        tgt.ai.knockT = this.time + (opt.knockMs || 300);
+        tgt.ai.wasKnocked = true;
+      }
+    }
+
+    /* 命中停顿：由 Game.step 统一处理（期间 time 不前进） */
+    this.hitstop = Math.max(this.hitstop, opt.hitstop !== undefined ? opt.hitstop : (crit ? 78 : 52));
+
+    this.bus.emit('damage', {
+      game: this, src: src, tgt: tgt, amount: dmg, kind: kind, crit: crit, color: col, opt: opt
+    });
+
+    if (tgt.hp <= 0) this.kill(tgt);
+    return dmg;
+  };
+
+  Game.prototype.heal = function (u, amount, opt) {
+    opt = opt || {};
+    if (!u || u.dead || amount <= 0) return 0;
+    if (u.hp >= u.hpMax) return 0;
+    var amt = Math.min(amount, u.hpMax - u.hp);
+    u.hp += amt;
+    this.bus.emit('heal', { game: this, unit: u, amount: amt, opt: opt });
+    return amt;
+  };
+
+  /* ============ 阵亡 / 判胜 ============ */
+  Game.prototype.kill = function (u) {
+    if (u.dead) return;
+    u.dead = true;
+    M.Composite.remove(this.world, u.body);
+    this.bus.emit('death', { game: this, unit: u });
+
+    /* 真身阵亡：己方分身（def.clone）一并消散 */
+    if (!u.def.clone) {
+      for (var i = 0; i < this.units.length; i++) {
+        var o = this.units[i];
+        if (!o.dead && o.team === u.team && o.def.clone) this.kill(o);
+      }
+    }
+
+    /* 胜负只看真身：只剩一支存活队伍（或全灭）才结算，N 队混战继续打 */
+    var aliveTeams = [];
+    for (var j = 0; j < this.units.length; j++) {
+      var w = this.units[j];
+      if (w.dead || w.def.clone) continue;
+      if (aliveTeams.indexOf(w.team) < 0) aliveTeams.push(w.team);
+    }
+    if (aliveTeams.length >= 2) return;
+
+    this.state = 'over';
+    this.winner = aliveTeams.length === 1 ? aliveTeams[0] : -1;
+    this.overT = 0;
+    this.bus.emit('roundOver', { game: this, winner: this.winner, byTimeout: false });
+  };
+
+  /* 到点：按队求和剩余血量（只算真身），血多者胜，差 < 1 算平 */
+  Game.prototype.timeUp = function () {
+    if (this.state !== 'fight') return;
+    var sums = this.teams.map(function () { return 0; });
+    for (var i = 0; i < this.units.length; i++) {
+      var u = this.units[i];
+      if (u.dead || u.def.clone) continue;
+      if (sums[u.team] === undefined) sums[u.team] = 0;
+      sums[u.team] += u.hp;
+    }
+    this.state = 'over';
+    this.overT = 0;
+    this.byTimeout = true;
+
+    var best = -Infinity, worst = Infinity, bestT = -1;
+    for (var t = 0; t < sums.length; t++) {
+      if (sums[t] > best) { best = sums[t]; bestT = t; }
+      if (sums[t] < worst) worst = sums[t];
+    }
+    this.winner = (best - worst) < 1 ? -1 : bestT;
+    this.bus.emit('roundOver', { game: this, winner: this.winner, byTimeout: true });
+  };
+
+  Game.prototype.teamHp = function (ti) {
+    var s = 0;
+    for (var i = 0; i < this.units.length; i++) {
+      var u = this.units[i];
+      if (u.dead || u.def.clone || u.team !== ti) continue;
+      s += Math.max(0, u.hp);
+    }
+    return Math.round(s);
+  };
+
+  Game.prototype.aliveTeams = function () {
+    var out = [];
+    for (var i = 0; i < this.units.length; i++) {
+      var u = this.units[i];
+      if (u.dead || u.def.clone) continue;
+      if (out.indexOf(u.team) < 0) out.push(u.team);
+    }
+    return out;
+  };
+
+  Game.prototype.result = function () {
+    var self = this;
+    return {
+      winner: this.winner,
+      byTimeout: this.byTimeout,
+      ms: this.time,
+      frames: this.frames,
+      seed: this.seed,
+      mode: this.mode,
+      teams: this.teams.map(function (t) { return t.name; }),
+      hp: this.teams.map(function (_, i) { return self.teamHp(i); }),
+      dmgStats: JSON.parse(JSON.stringify(this.dmgStats))
+    };
+  };
+
+  /* ============ 开一局：校验 + 默认值 ============ */
+  function create(opt) {
+    opt = opt || {};
+    var descriptor = opt.descriptor || {};
+
+    var setup = Roster.build(descriptor);
+    if (setup.teams.length < 2) {
+      throw new Error('[TBP] 至少需要 2 支有效队伍才能开局' +
+        (setup.errors.length ? '：' + setup.errors.join('；') : ''));
+    }
+
+    var mode = opt.mode || descriptor.mode || 'fight';
+    if (!MODES[mode]) throw new Error('[TBP] 未知对局模式: ' + mode);
+
+    var seed;
+    if (opt.seed !== undefined && opt.seed !== null) seed = Number(opt.seed) >>> 0;
+    else if (descriptor.seed !== undefined && descriptor.seed !== null) seed = Number(descriptor.seed) >>> 0;
+    else seed = RNG.newSeed();
+
+    var rules = {};
+    Object.keys(C.rules).forEach(function (k) { rules[k] = C.rules[k]; });
+    if (opt.rules) {
+      Object.keys(opt.rules).forEach(function (k) {
+        if (opt.rules[k] !== undefined) rules[k] = opt.rules[k];
+      });
+    }
+
+    var bus = opt.events || Events.create();
+
+    return new Game({
+      descriptor: descriptor,
+      setup: setup,
+      seed: seed,
+      mode: mode,
+      rules: rules,
+      bus: bus
+    });
+  }
+
+  /* ============ 每帧推进（固定步长 1000/60，由外部驱动） ============ */
+  Game.prototype.step = function (ms) {
+    if (ms === undefined) ms = C.stepMs;
+    this.frames++;
+
+    if (this.state !== 'fight') { this.overT += ms; return; }
+
+    /* 命中停顿：这一帧整场冻结，time 不前进（渲染仍可照常出帧） */
+    if (this.hitstop > 0) {
+      this.hitstop = Math.max(0, this.hitstop - ms);
+      return;
+    }
+
+    this.time += ms;
+
+    if (this.rules.timeLimit > 0 && this.time >= this.rules.timeLimit) {
+      this.timeUp();
+      return;
+    }
+
+    if (this.startT > 0) this.startT -= ms;
+
+    var i, u;
+    for (i = 0; i < this.units.length; i++) {
+      u = this.units[i];
+      if (u.dead) continue;
+      u.cd = Math.max(0, u.cd - ms);
+      u.flash = Math.max(0, u.flash - ms);
+      u.recover = Math.max(0, u.recover - ms);
+      this.tickStatus(u, ms);
+      if (u.dead) continue;
+    }
+
+    AI.update(this, ms);
+    M.Engine.update(this.engine, ms);
+  };
+
+  return {
+    Game: Game,
+    create: create
+  };
+});
