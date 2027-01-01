@@ -10,6 +10,7 @@
   - `app/session` 草稿会话（localStorage + URL 互转），`app/home`、`app/setup`
   - 旧直链 `index.html?t=...&seed=` 自动转到 `play.html`
   - `tools/smoke-browser.js` 支持 `--pre` 注入，默认地址改为 `play.html?seed=1`
+  - 界面主题：主界面 / 阵容设置改用「晴空浅蓝」浅色主题（白卡片 + 天蓝主色 + 模式卡片分色）；对局页保留深色底衬托画布
   - 测试：75 项全部通过
 
 ## v0.2.0 — 2026-01-01
