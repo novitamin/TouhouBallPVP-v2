@@ -41,6 +41,7 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
 
     this.units = [];
     this.projectiles = [];
+    this.tstops = [];           /* 时间停止实例列表：{ side, t0, until }，可多个同时存在 */
     this.time = 0;
     this.frames = 0;
     this.startT = this.rules.startDelay;
@@ -246,6 +247,68 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     st.t0 = this.time;
     u.status.push(st);
     return st;
+  };
+
+  /* ============ 时间停止（全局非唯一） ============
+     每次施放是一个独立实例 { side, t0, until }，多个实例可同时存在；
+     没有全局互斥，谁 CD 好了谁就能放。定身同步规则：
+       · 定身所有「非施放方队伍」的单位（同队队友不受影响）
+       · 同一单位被多个实例覆盖时，取最晚结束的时间（等效续到最长，不累加）
+       · 任意实例生效期间，全场所有弹幕冻结（见 skill-primitives.updateProjectiles） */
+  Game.prototype.addTimeStop = function (side, ms) {
+    if (!this.tstops) this.tstops = [];
+    var inst = { side: side, t0: this.time, until: this.time + ms };
+    this.tstops.push(inst);
+    this.syncTimeStops();
+    return inst;
+  };
+
+  Game.prototype.tstopActive = function () {
+    var out = [];
+    if (!this.tstops) return out;
+    for (var i = 0; i < this.tstops.length; i++) {
+      if (this.time < this.tstops[i].until) out.push(this.tstops[i]);
+    }
+    return out;
+  };
+
+  Game.prototype.syncTimeStops = function () {
+    if (!this.tstops) return;
+
+    /* 清掉到期实例 */
+    for (var i = this.tstops.length - 1; i >= 0; i--) {
+      if (this.time >= this.tstops[i].until) this.tstops.splice(i, 1);
+    }
+    var active = this.tstops;
+
+    for (var ui = 0; ui < this.units.length; ui++) {
+      var u = this.units[ui];
+      if (u.dead) continue;
+
+      var latest = 0;
+      for (var j = 0; j < active.length; j++) {
+        if (active[j].side !== u.team && active[j].until > latest) latest = active[j].until;
+      }
+
+      var st = null, stAt = -1;
+      for (var k = 0; k < u.status.length; k++) {
+        if (u.status[k].id === 'timestop') { st = u.status[k]; stAt = k; break; }
+      }
+
+      if (latest > this.time) {
+        if (!st) {
+          u.status.push({
+            id: 'timestop', stun: true, spdMul: 0,
+            t0: this.time, ms: latest - this.time, until: latest
+          });
+        } else if (st.until < latest) {
+          st.until = latest;          /* 取最晚结束 */
+        }
+      } else if (st) {
+        /* 已经没有针对它的时停实例：立刻解冻（不等旧 until 自然过期） */
+        u.status.splice(stAt, 1);
+      }
+    }
   };
 
   /* 持续伤害（DoT）结算 + 到期摘除；DoT 走 raw 绕开减伤层 */
@@ -540,6 +603,9 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
       this.tickStatus(u, ms);
       if (u.dead) continue;
     }
+
+    /* 时停定身同步：先于 AI，定身/解冻当帧生效 */
+    this.syncTimeStops();
 
     AI.update(this, ms);
     Skills.update(this, ms);

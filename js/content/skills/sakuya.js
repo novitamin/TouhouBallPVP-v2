@@ -47,8 +47,9 @@ function (Registry, Prims, U) {
     dmg: 10,
     hits: 10,
     color: '#cfd6e4',
+    /* 全局非唯一：没有全局互斥门闩，只看射程；冷却到了就能放，多个时停可以并存 */
     want: function (u, ctx) {
-      return ctx.d < this.range && ctx.game.time >= (ctx.game.tstopUntil || 0);
+      return ctx.d < this.range;
     },
     start: function (u, ctx) {
       var g = ctx.game;
@@ -58,8 +59,10 @@ function (Registry, Prims, U) {
       var A = g.arena;
       var N = Math.max(1, this.hits | 0);
       var RING = 165;
+      var DUR = 3000;
+      var until = g.time + DUR;
 
-      /* N 把刀绕目标一周，延时 3 秒后朝目标齐射（穿透） */
+      /* N 把刀绕目标一周：holdUntil 之前悬停，时停结束那一刻朝目标齐射（穿透） */
       for (var i = 0; i < N; i++) {
         var a = Math.PI * 2 * i / N + g.rng.range(-0.04, 0.04);
         Prims.spawnProjectile(g, {
@@ -68,20 +71,15 @@ function (Registry, Prims, U) {
           y: U.clamp(c.y + Math.sin(a) * RING, A.y + 14, A.y + A.h - 14),
           vx: 0, vy: 0, speed: 30,
           r: 10, dmg: this.dmg, color: this.color, dmgColor: this.dmgColor,
-          life: 8200, knock: 4, style: 'knife',
+          life: 5200, knock: 4, style: 'knife',
           ang: a + Math.PI, pierce: 999,
-          delay: 3000, aimAtLaunch: true
+          holdUntil: until, aimAtLaunch: true
         });
       }
 
-      /* 定身覆盖所有敌人；时间停止期间不重复释放（want 里判 tstopUntil） */
-      g.tstopUntil = g.time + 3000;
-      g.tstopSide = u.team;
-      for (var ei = 0; ei < g.units.length; ei++) {
-        var eu = g.units[ei];
-        if (eu.dead || eu.team === u.team) continue;
-        g.addStatus(eu, { id: 'timestop', ms: 3000, stun: true, spdMul: 0 });
-      }
+      /* 每次施放都是独立实例（全局非唯一）：定身由 Game.syncTimeStops 统一同步
+         —— 定身所有非己方队伍、重叠取最晚结束；任意时停生效期间全场弹幕冻结 */
+      g.addTimeStop(u.team, DUR);
 
       g.bus.emit('zone', {
         game: g, x: u.body.position.x, y: u.body.position.y,

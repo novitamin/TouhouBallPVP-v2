@@ -25,7 +25,7 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 选人草稿存在 localStorage（`tbp.v2.draft`），刷新 / 回到 setup 不丢；模式模板定义在 `js/content/modes.js`
 - 命令行无渲染跑局：`node tools/sim.js`
 - 浏览器自动冒烟：`node tools/smoke-browser.js`（`--url` / `--wait` / `--shot` / `--eval` / `--pre`）
-- 测试：`node tests/run.js`（82 项）
+- 测试：`node tests/run.js`（84 项）
 
 > 尚未实现：其余 33 个技能、异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
 

@@ -58,6 +58,7 @@ content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya 已�
 - 施放规则：冷却走 `Skills.update`（每帧递减）；`want` 不过不消耗冷却；前摇期间被定身会冻结；每帧每单位最多起手一个技能；`mode=move` 不施放技能。
 - 技能内随机一律走 `ctx.game.rng`（逻辑随机流）；视觉（光束、飘字、环、粒子）全在 `render/fx` 订阅事件（`cast / beam / zone / dash`）后用视觉随机流画。
 - 投射物 / 冲刺是纯逻辑实体（不挂 Matter 刚体），每帧按 `ms` 比例移动并做圆碰撞 / 线段判定；命中统一走 `game.applyDamage`（技能归类进 `dmgStats.map`，`casts` 记释放次数）。
+- **时间停止（全局非唯一）**：每次施放都是独立实例（`game.tstops = [{ side, t0, until }]`），没有全局互斥门闩，同队多人 / 多方都可以各自放。定身规则：`Game.syncTimeStops()` 每帧同步——定身所有非施放方队伍（同队队友不受影响）；同一单位被多个实例覆盖时取最晚结束时间（续到最长，不累加）；任意实例生效期间全场所有弹幕冻结（`skill-primitives.updateProjectiles` 的 `freezeAll`，位置与寿命都暂停）。时停自带刀阵用投射物的 `holdUntil` 悬挂，到期那一帧上膛齐射。
 
 ## 页面壳（多页面 + 共享草稿）
 

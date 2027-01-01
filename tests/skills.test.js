@@ -94,7 +94,7 @@ module.exports = function (t, env) {
     assert.eq(1000 - foe.hp, 120);
   });
 
-  t('时间停止：定身敌人 3 秒，环形刀阵延时齐射后命中', () => {
+  t('时间停止：定身敌人 3 秒，环形刀阵悬停后齐射命中', () => {
     const g = Game.create({ descriptor: desc('?t=sakuya|reimu'), seed: 11, mode: 'move' });
     pin(g, [[0, 300, 700], [1, 600, 700]]);
     const u = g.units[0], foe = g.units[1];
@@ -103,22 +103,101 @@ module.exports = function (t, env) {
     ts.cd = 0;
 
     Skills.cast(g, u, ts);
-    for (let i = 0; i < 30; i++) g.step(STEP);
+    for (let i = 0; i < 31; i++) g.step(STEP);
     assert.ok(g.stunned(foe), '对手应被定身');
+    assert.eq(g.tstops.length, 1, '一次施放 = 一个时停实例');
+    assert.ok(g.tstops[0].until > g.time);
     assert.eq(g.projectiles.length, 12, '刀阵数量 = hits');
-    assert.ok(g.projectiles.every(p => p.delay > 0 && p.style === 'knife'));
-    assert.ok(g.tstopUntil > g.time);
+    assert.ok(g.projectiles.every(p => p.style === 'knife' && p.holdUntil === g.tstops[0].until && p.launched === false));
 
     const pos = { x: foe.body.position.x, y: foe.body.position.y };
     const hpBefore = foe.hp;
     for (let i = 0; i < 60; i++) g.step(STEP);
     assert.ok(Math.abs(foe.body.position.x - pos.x) < 1e-6 && Math.abs(foe.body.position.y - pos.y) < 1e-6,
       '定身期间对手不应移动');
-    assert.eq(foe.hp, hpBefore, '延时未到，刀还没出膛');
+    assert.eq(foe.hp, hpBefore, '时停未结束，刀还没出膛');
 
     for (let i = 0; i < 600 && (foe.hp === hpBefore || g.stunned(foe)); i++) g.step(STEP);
     assert.ok(foe.hp < hpBefore, '解冻后刀阵应命中');
     assert.eq(g.stunned(foe), false, '定身已结束');
+    assert.eq(g.tstops.length, 0, '实例到期后应清空');
+  });
+
+  t('时间停止·全局非唯一：同队两人各放一个实例，定身取最晚结束，同队不冻结', () => {
+    const g = Game.create({ descriptor: desc('?t=sakuya,sakuya|marisa,remilia'), seed: 21, mode: 'move' });
+    pin(g, [[0, 300, 600], [1, 300, 900], [2, 700, 600], [3, 700, 900]]);
+    const a = g.units[0], b = g.units[1], foe0 = g.units[2], foe1 = g.units[3];
+    a.target = foe0; b.target = foe1;
+    const tsA = a.skills.find(s => s.id === 'time_stop');
+    const tsB = b.skills.find(s => s.id === 'time_stop');
+    tsA.cd = 0; tsB.cd = 0;
+
+    /* 两人前后脚放：第一个实例生效后，同队队友不受定身影响，照样能起手 */
+    Skills.cast(g, a, tsA);
+    for (let i = 0; i < 31; i++) g.step(STEP);
+    assert.eq(g.tstops.length, 1);
+    assert.eq(g.stunned(a), false, '施放者不会被自己的时停定住');
+    assert.eq(g.stunned(b), false, '同队队友不受时停影响');
+    assert.ok(g.stunned(foe0) && g.stunned(foe1), '敌方全员被定身');
+
+    Skills.cast(g, b, tsB);
+    for (let i = 0; i < 31; i++) g.step(STEP);
+    assert.eq(g.tstops.length, 2, '两个时停实例应当并存');
+    const latest = Math.max(g.tstops[0].until, g.tstops[1].until);
+    assert.ok(g.tstops[0].until !== g.tstops[1].until, '两次施放时间不同 → 结束时间不同');
+    assert.eq(g.tstops.length, 2, '没有全局互斥门闩');
+    assert.eq(g.projectiles.length, 24, '两份刀阵同时存在：12 + 12');
+    assert.eq(g.stunned(b), false, '后放的队友仍不被定身');
+
+    const st0 = foe0.status.find(s => s.id === 'timestop');
+    const st1 = foe1.status.find(s => s.id === 'timestop');
+    assert.ok(st0 && st1, '敌人身上应有 timestop 状态');
+    assert.eq(st0.until, latest, '重叠定身取最晚结束（续到最长，不累加）');
+    assert.eq(st1.until, latest);
+
+    /* 到最晚结束时间后：实例清空、敌人解冻、刀阵已齐射并造成伤害 */
+    for (let i = 0; i < 800 && (g.tstops.length > 0 || g.stunned(foe0) || g.stunned(foe1)); i++) g.step(STEP);
+    assert.eq(g.tstops.length, 0);
+    assert.eq(g.stunned(foe0), false);
+    assert.eq(g.stunned(foe1), false);
+    for (let i = 0; i < 200 && g.projectiles.length > 0; i++) g.step(STEP);
+    assert.ok(g.projectiles.length === 0, '刀阵应全部出膛并消散');
+    assert.ok(foe0.hp < 1000 || foe1.hp < 1000, '两份刀阵应至少命中一次');
+    assert.ok(g.dmgStats[0].casts['时间停止'] === 2, '同队两人各计一次释放');
+  });
+
+  t('时间停止·弹幕冻结：任意时停生效期间全场弹幕悬停，结束后恢复飞行', () => {
+    const g = Game.create({ descriptor: desc('?t=sakuya,reimu|marisa,remilia'), seed: 31, mode: 'move' });
+    pin(g, [[0, 300, 600], [1, 300, 800], [2, 700, 600], [3, 700, 800]]);
+    const sak = g.units[0], rein = g.units[1], mar = g.units[2], rem = g.units[3];
+    sak.target = mar;
+
+    const Prims = TBP.require('core/skill-primitives');
+    const shot = Prims.spawnProjectile(g, {
+      owner: mar, team: 1, x: 500, y: 1150, vx: 6, vy: 0, speed: 6,
+      r: 10, dmg: 0, color: '#ffffff', life: 6000, style: 'orb'
+    });
+
+    const ts = sak.skills.find(s => s.id === 'time_stop');
+    ts.cd = 0;
+    Skills.cast(g, sak, ts);
+    for (let i = 0; i < 31; i++) g.step(STEP);
+    assert.ok(g.tstops.length === 1);
+    assert.ok(g.stunned(mar) && g.stunned(rem), '敌方全员被定身');
+    assert.eq(g.stunned(rein), false, '己方队友不被定身');
+
+    const frozenAt = shot.x;
+    const lifeAt = shot.life;
+    for (let i = 0; i < 30; i++) g.step(STEP);
+    assert.eq(shot.x, frozenAt, '时停期间全场弹幕（含敌方飞来的）必须冻结');
+    assert.eq(shot.life, lifeAt, '冻结期间弹幕寿命暂停');
+
+    /* 等到时停结束（敌人解冻后可能走动；弹幕恢复飞） */
+    for (let i = 0; i < 500 && g.tstops.length > 0; i++) g.step(STEP);
+    assert.eq(g.tstops.length, 0, '时停实例到期');
+    const resumeAt = shot.x;
+    for (let i = 0; i < 10; i++) g.step(STEP);
+    assert.ok(shot.x > resumeAt, '时停结束后弹幕继续飞行');
   });
 
   t('梦想封印：前摇后突进撞击命中一次', () => {

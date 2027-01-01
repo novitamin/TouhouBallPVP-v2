@@ -40,6 +40,10 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       delay: opt.delay || 0,
       delay0: opt.delay || 0,
       aimAtLaunch: !!opt.aimAtLaunch,
+      /* 时间停止的悬挂弹（刀阵）：holdUntil 之前原地不动、不判定、不掉寿命；
+         到期那一帧按 aimAtLaunch / ang 上膛，之后交给通用逻辑（仍会被其它时停冻结） */
+      holdUntil: opt.holdUntil !== undefined && opt.holdUntil !== null ? opt.holdUntil : null,
+      launched: false,
       ang: opt.ang || 0,
       hitList: [],
       dead: false
@@ -54,10 +58,32 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     var dt = ms / FRAME;
     var A = g.arena;
     var pad = 4;
+    /* 任意时间停止生效期间：全场所有弹幕冻结（不移动、不判定、寿命暂停） */
+    var freezeAll = !!(g.tstopActive && g.tstopActive().length > 0);
 
     for (var i = 0; i < list.length; i++) {
       var p = list[i];
       if (p.dead) continue;
+
+      /* 时停悬挂弹：到期前原地悬停（冻结优先级高于一切） */
+      if (p.holdUntil !== null) {
+        if (g.time < p.holdUntil) continue;
+        if (!p.launched) {
+          p.launched = true;
+          if (p.aimAtLaunch) {
+            var holdTgt = (p.target && !p.target.dead) ? p.target : null;
+            var hd = holdTgt ? U.norm(U.sub(holdTgt.body.position, { x: p.x, y: p.y })) : U.fromAngle(p.ang || 0);
+            p.vx = hd.x * p.speed;
+            p.vy = hd.y * p.speed;
+          } else {
+            p.vx = Math.cos(p.ang || 0) * p.speed;
+            p.vy = Math.sin(p.ang || 0) * p.speed;
+          }
+          p.ang = Math.atan2(p.vy, p.vx);
+        }
+      }
+
+      if (freezeAll) continue;
 
       p.life -= ms;
       if (p.life <= 0) { p.dead = true; continue; }
