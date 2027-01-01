@@ -148,6 +148,9 @@ TBP.define('core/ai', ['core/math'], function (U) {
     var R = g.rules;
     var c = u.def.ai || {};
 
+    /* 跃起（凯风快晴）：空中不接管移动（速度已清零、碰撞已摘掉），落地由 landSlam 归位 */
+    if (u.air) return;
+
     var aggr = num(c.aggression, 0.6);
     var caut = num(c.caution, 0.5);
 
@@ -250,6 +253,8 @@ TBP.define('core/ai', ['core/math'], function (U) {
     if (U.dist(p, t.body.position) > reach) return;
 
     u.cd = R.cooldown;
+    /* 限时强化（无双风神）：普攻间隔倍率只乘在这一处，不改全局规则 */
+    if (u.haste && u.haste.until > g.time) u.cd *= u.haste.atkCdMul || 1;
     u.recover = R.recover;
     t.recover = Math.max(t.recover, R.recover * 0.55);
 

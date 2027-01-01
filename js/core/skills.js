@@ -16,7 +16,8 @@ TBP.define('core/skills',
   'content/skills/reimu', 'content/skills/marisa', 'content/skills/sakuya',
   'content/skills/remilia', 'content/skills/youmu', 'content/skills/koishi',
   'content/skills/yuyuko', 'content/skills/eirin',
-  'content/skills/yuka', 'content/skills/flandre', 'content/skills/aya'],
+  'content/skills/yuka', 'content/skills/flandre', 'content/skills/aya',
+  'content/skills/mokou'],
 function (U, Registry, Prims) {
   'use strict';
 

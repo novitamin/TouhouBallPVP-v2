@@ -116,10 +116,186 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
       ctx.restore();
     }
 
+    /* 花鸟风月：向日葵（花苞 → 开花 → 枯萎淡出；被打时闪白） */
+    function drawFlowers(game) {
+      var list = game.flowers || [];
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        var t = f.t;
+        var gk = f.bloomMs > 0 ? Math.min(1, t / f.bloomMs) : 1;
+        var alpha = 1;
+        if (t > f.lifeMs) alpha = Math.max(0, 1 - (t - f.lifeMs) / Math.max(1, f.fadeMs));
+        if (alpha <= 0.01) continue;
+
+        var sw = Math.sin((t + f.seed * 900) * 0.004) * 0.08;
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.globalAlpha = alpha;
+
+        /* 生效范围（淡淡的） */
+        ctx.fillStyle = 'rgba(255,210,62,0.07)';
+        ctx.beginPath();
+        ctx.arc(0, 0, f.effectR, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.rotate(sw * (1 - gk * 0.5));
+        var scale = 0.25 + 0.75 * gk;
+        ctx.scale(scale, scale);
+
+        /* 茎 */
+        ctx.strokeStyle = '#2f8f3d';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, f.r * 0.9);
+        ctx.lineTo(0, f.r * 0.1);
+        ctx.stroke();
+
+        /* 花瓣 */
+        var petals = 10;
+        ctx.fillStyle = gk >= 1 ? f.color : '#b9d76a';
+        for (var k = 0; k < petals; k++) {
+          var pa = Math.PI * 2 * k / petals + t * 0.0006;
+          ctx.save();
+          ctx.rotate(pa);
+          ctx.beginPath();
+          ctx.ellipse(0, -f.r * 0.62, f.r * 0.22, f.r * 0.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+        /* 花心 */
+        ctx.fillStyle = gk >= 1 ? '#7a4a1c' : '#8fbf4a';
+        ctx.beginPath();
+        ctx.arc(0, 0, f.r * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = f.color2 || '#ff8fb0';
+        ctx.beginPath();
+        ctx.arc(0, 0, f.r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (f.flash > 0) {
+          ctx.globalAlpha = alpha * Math.min(0.6, f.flash / 200);
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, f.r * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        /* 血条（掉过血才画） */
+        if (f.hp < f.hpMax) {
+          var bw = 46, bh = 6;
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = 'rgba(0,0,0,0.5)';
+          rrect(f.x - bw / 2 - 1, f.y - f.r - 16, bw + 2, bh + 2, 3);
+          ctx.fill();
+          ctx.fillStyle = '#7dff8a';
+          rrect(f.x - bw / 2, f.y - f.r - 15, Math.max(3, bw * Math.max(0, f.hp / f.hpMax)), bh, 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    /* 壶中银河：椭圆暗紫漩涡 + 旋臂星屑（只用确定性公式，不占随机流） */
+    function drawGalaxies(game) {
+      var list = game.galaxies || [];
+      for (var i = 0; i < list.length; i++) {
+        var gal = list[i];
+        var kin = Math.min(1, gal.t / 360);
+        var kout = Math.min(1, Math.max(0, (gal.life - gal.t) / 420));
+        var fade = Math.min(kin, kout);
+        if (fade <= 0.01) continue;
+        ctx.save();
+        ctx.translate(gal.x, gal.y);
+        ctx.globalAlpha = 0.62 * fade;
+        var grd = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(gal.rx, gal.ry));
+        grd.addColorStop(0, gal.color2 || '#2a1b5e');
+        grd.addColorStop(0.55, gal.color || '#9b8cff');
+        grd.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grd;
+        ctx.save();
+        ctx.scale(1, gal.ry / gal.rx);
+        ctx.beginPath();
+        ctx.arc(0, 0, gal.rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.globalAlpha = 0.55 * fade;
+        ctx.strokeStyle = gal.color || '#9b8cff';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, gal.rx, gal.ry, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        /* 星屑：位置由索引推出（确定性），缓慢旋转 */
+        var N = 46;
+        ctx.globalAlpha = 0.9 * fade;
+        ctx.fillStyle = '#ffffff';
+        for (var s = 0; s < N; s++) {
+          var a = s * 2.399963 + gal.t * 0.0011 * (s % 3 === 0 ? -1 : 1);
+          var rr = (((s * 37) % 100) / 100) * 0.82 + 0.12;
+          var sx = Math.cos(a) * gal.rx * rr;
+          var sy = Math.sin(a) * gal.ry * rr;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 1.6 + (s % 4) * 0.7, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    /* 火柱（凯风快晴）：延迟前的预警微光 → 喷发时整面火墙 */
+    function drawErupts(game) {
+      var list = game.erupts || [];
+      for (var i = 0; i < list.length; i++) {
+        var er = list[i];
+        ctx.save();
+        if (!er.fired) {
+          var pk = er.delay > 0 ? Math.min(1, er.t / er.delay) : 1;
+          ctx.globalAlpha = 0.17 + 0.2 * pk;
+          ctx.fillStyle = er.color;
+          ctx.beginPath();
+          ctx.ellipse(er.x, er.y, er.halfW, er.halfH, 0, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          var age = er.t - er.delay;
+          var life = Math.max(1, er.dur - er.delay);
+          var k = Math.min(1, age / life);
+          var alpha = k < 0.75 ? 1 : Math.max(0, 1 - (k - 0.75) / 0.25);
+          var grow = Math.min(1, age / 160);
+          var hw = er.halfW * (0.86 + 0.14 * grow);
+          var hh = er.halfH * (0.7 + 0.3 * grow + 0.05 * Math.sin(age * 0.03));
+          var egrd = ctx.createRadialGradient(er.x, er.y, 8, er.x, er.y, Math.max(hw, hh));
+          egrd.addColorStop(0, '#fff2c4');
+          egrd.addColorStop(0.45, er.color);
+          egrd.addColorStop(1, 'rgba(255,60,0,0)');
+          ctx.globalAlpha = 0.85 * alpha;
+          ctx.fillStyle = egrd;
+          ctx.fillRect(er.x - hw, er.y - hh, hw * 2, hh * 2);
+          ctx.globalAlpha = 0.8 * alpha;
+          ctx.strokeStyle = '#ffe066';
+          ctx.lineWidth = 6;
+          ctx.strokeRect(er.x - hw, er.y - hh, hw * 2, hh * 2);
+        }
+        ctx.restore();
+      }
+    }
+
     /* 画一个单位；返回其视觉盒子顶部 y（血条定位用） */
     function drawUnit(u, game) {
       var p = u.body.position;
       var r = u.def.radius;
+      /* 跃起（凯风快晴）：空中按抛物线偏移绘制（纯视觉，不改逻辑坐标） */
+      var airborne = !!u.air;
+      if (airborne) {
+        var ak = Math.min(1, u.air.t / Math.max(1, u.air.dur));
+        p = {
+          x: u.air.from.x + (u.air.land.x - u.air.from.x) * ak,
+          y: u.air.from.y + (u.air.land.y - u.air.from.y) * ak - Math.sin(Math.PI * ak) * 130
+        };
+      }
       var top = p.y - r;
 
       /* 影子 */
@@ -451,6 +627,8 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
       drawArena();
       drawMists(game);
       drawRoses(game);
+      drawGalaxies(game);
+      drawFlowers(game);
       if (fx) fx.drawUnder(ctx);
 
       /* 按 y 排序：靠下的后画，贴身时前后遮挡正确 */
@@ -465,6 +643,7 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
       }
 
       drawProjectiles(game);
+      drawErupts(game);
       if (fx) fx.drawOver(ctx);
       ctx.restore();
 

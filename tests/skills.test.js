@@ -26,10 +26,11 @@ module.exports = function (t, env) {
   }
   const STEP = 1000 / 60;
 
-  t('模板注册：已迁入 17 个技能，未迁入的静默跳过', () => {
+  t('模板注册：已迁入 21 个技能，未迁入的静默跳过', () => {
     assert.deepEq(Registry.ids(), ['cross_slash', 'death_shot', 'dream_seal', 'dual_spark', 'eirin_arrow',
-      'knife', 'laevatein', 'maple_fan', 'master_spark', 'meteor', 'red_mist', 'spear',
-      'subterranean_rose', 'time_stop', 'wushouguo', 'yin_yang', 'youmu_rush']);
+      'eirin_galaxy', 'flower_field', 'knife', 'laevatein', 'maple_fan', 'master_spark', 'meteor',
+      'mokou_kaifu', 'musou_fujin', 'red_mist', 'spear', 'subterranean_rose', 'time_stop',
+      'wushouguo', 'yin_yang', 'youmu_rush']);
     const g = Game.create({ descriptor: desc('?t=reimu|sakuya'), seed: 1, mode: 'move' });
     assert.deepEq(g.units[0].skills.map(s => s.id), ['yin_yang', 'dream_seal']);
     assert.deepEq(g.units[1].skills.map(s => s.id), ['time_stop', 'knife']);
@@ -591,6 +592,209 @@ module.exports = function (t, env) {
     assert.ok(st, '至少一波命中');
     assert.eq(st.n, 3, '三波都命中');
     assert.eq(st.dmg, (mf.def.dmg || 0) + mf.def.dmg2 + mf.def.dmg3);
+  });
+
+
+  t('花鸟风月：铺花轨迹、开花后敌人掉血减速、施放者回血、花可被打掉', () => {
+    const Prims = TBP.require('core/skill-primitives');
+    const g = Game.create({ descriptor: desc('?t=yuka|reimu'), seed: 71, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 400, 700], [1, 400, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const ff = u.skills.find(s => s.id === 'flower_field');
+    ff.cd = 0;
+    u.hp = 400;
+
+    Skills.cast(g, u, ff);
+    u.casting.remain = 0.001;
+    g.step(STEP);
+    assert.eq(g.flowers.length, 1, '起手先长一朵');
+    const fl = g.flowers[0];
+    assert.ok(u.flowerTrail && u.flowerTrail.left > 0, '铺花窗口已开启');
+    assert.eq(fl.owner, u);
+    assert.eq(fl.team, u.team);
+
+    /* 把双方按在花心，直到开花后的第一次结算 */
+    let ticks = 0;
+    for (let i = 0; i < 90 && ticks === 0; i++) {
+      M.Body.setPosition(foe.body, { x: fl.x, y: fl.y });
+      M.Body.setPosition(u.body, { x: fl.x, y: fl.y });
+      g.step(STEP);
+      const st = g.dmgStats[0].map['花鸟风月'];
+      if (st) ticks = st.n;
+      if (g.flowers.indexOf(fl) < 0) break;
+    }
+    assert.ok(ticks >= 1, '开花后结算伤害');
+    assert.eq(1000 - foe.hp, ticks * ff.def.dmg);
+    assert.ok(u.hp > 400, '施放者站在花里回血');
+    assert.ok(foe.flowerSlow && foe.flowerSlow.until > g.time, '对手被挂减速');
+    assert.ok(g.speedOf(foe) < foe.def.speed, '减速后移速下降');
+
+    /* 弹幕也能顺手打到花：直接用原语伤害打空血量 → 花移除且不触发结算 */
+    const hpFlower = fl.hp;
+    g.applyDamage(u, fl, hpFlower, { kind: 'skill' });
+    assert.eq(fl.dead, true);
+    assert.eq(g.flowers.indexOf(fl), -1, '花被打掉后移除');
+    assert.eq(g.state, 'fight', '花被打掉不触发胜负结算');
+    assert.ok(Prims.flowerCovers(fl, fl.x, fl.y) === false, '已凋谢的花不再覆盖任何范围');
+
+    /* 走出一段距离会在轨迹上继续长新花 */
+    for (let i = 0; i < 30; i++) {
+      M.Body.setPosition(u.body, { x: 400 + (i + 1) * 18, y: 700 });
+      g.step(STEP);
+    }
+    assert.ok(g.flowers.length >= 2, '移动后轨迹继续长花');
+  });
+
+  t('壶中银河：椭圆吸人吸弹、每秒结算、到期消失', () => {
+    const Prims = TBP.require('core/skill-primitives');
+    const g = Game.create({ descriptor: desc('?t=eirin|reimu'), seed: 73, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 400, 700], [1, 800, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const eg = u.skills.find(s => s.id === 'eirin_galaxy');
+    eg.cd = 0;
+
+    Skills.cast(g, u, eg);
+    u.casting.remain = 0.001;
+    g.step(STEP);
+    assert.eq(g.galaxies.length, 1, '银河已展开');
+    const gal = g.galaxies[0];
+    assert.ok(Math.abs(gal.x - 800) < 25 && Math.abs(gal.y - 700) < 25, '中心落在对手脚下');
+
+    /* 把对手放到椭圆外一点 → 被约束在椭圆内 */
+    M.Body.setPosition(foe.body, { x: gal.x + gal.rx + 40, y: gal.y });
+    M.Body.setVelocity(foe.body, { x: 0, y: 0 });
+    for (let i = 0; i < 4; i++) g.step(STEP);
+    const qx = (foe.body.position.x - gal.x) / gal.rx;
+    const qy = (foe.body.position.y - gal.y) / gal.ry;
+    assert.ok(qx * qx + qy * qy <= 1.02, '被约束在椭圆内');
+
+    /* 圈内敌方弹幕被吸向中心并吞掉 */
+    const pr = Prims.spawnProjectile(g, {
+      owner: foe, team: foe.team, x: gal.x + 160, y: gal.y, vx: 0, vy: 0, r: 10, dmg: 5, life: 8000
+    });
+    let dist0 = Math.abs(pr.x - gal.x);
+    let eaten = false;
+    for (let i = 0; i < 240 && !eaten; i++) {
+      M.Body.setPosition(foe.body, { x: gal.x, y: gal.y });
+      g.step(STEP);
+      if (pr.dead || g.projectiles.indexOf(pr) < 0) eaten = true;
+      else if (i === 30) assert.ok(Math.abs(pr.x - gal.x) < dist0, '弹幕被拉向中心');
+    }
+    assert.ok(eaten, '圈内弹幕被吞掉');
+
+    /* 每秒结算：把对手按在中心等到第一次结算 */
+    const hp0 = foe.hp;
+    for (let i = 0; i < 90 && foe.hp === hp0; i++) {
+      M.Body.setPosition(foe.body, { x: gal.x, y: gal.y });
+      M.Body.setVelocity(foe.body, { x: 0, y: 0 });
+      g.step(STEP);
+    }
+    assert.eq(hp0 - foe.hp, eg.def.dmg, '每秒结算 dmg');
+    assert.eq(g.dmgStats[0].map['壶中银河'].dmg, eg.def.dmg);
+
+    /* 到期消失 */
+    for (let i = 0; i < 500 && g.galaxies.length > 0; i++) g.step(STEP);
+    assert.eq(g.galaxies.length, 0, '银河到期消失');
+  });
+
+  t('凯风快晴：跃起无敌、落地冲击与延迟火墙各结算一次', () => {
+    const g = Game.create({ descriptor: desc('?t=mokou|reimu'), seed: 79, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 620, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const kf = u.skills.find(s => s.id === 'mokou_kaifu');
+    kf.cd = 0;
+
+    Skills.cast(g, u, kf);
+    u.casting.remain = 0.001;
+    g.step(STEP);
+    assert.ok(u.air, '进入空中状态');
+    const air = u.air;
+    assert.ok(air.fireAt.x > air.land.x, '火墙炸在对手脚下（比落点更靠对手）');
+    assert.ok(u.body.collisionFilter.mask === 0, '空中摘掉碰撞');
+
+    /* 空中无敌：伤害为 0 */
+    const hpAir = u.hp;
+    assert.eq(g.applyDamage(foe, u, 200, { kind: 'skill' }), 0, '空中不吃伤害');
+    assert.eq(u.hp, hpAir);
+
+    /* 空中被按在落点，直到落地：冲击命中一次 + 生成火柱 */
+    const landX = air.land.x, landY = air.land.y;
+    const fireX = air.fireAt.x, fireY = air.fireAt.y;
+    for (let i = 0; i < 80 && u.air; i++) {
+      M.Body.setPosition(foe.body, { x: landX, y: landY });
+      M.Body.setPosition(u.body, { x: 300, y: 700 });
+      g.step(STEP);
+    }
+    assert.eq(u.air, null, '到时落地');
+    /* 落点被同时按在落点的对手占着，物理会把两球推开一小段：只校验确实砸到了落点附近 */
+    assert.ok(Math.abs(u.body.position.x - landX) < 120 && Math.abs(u.body.position.y - landY) < 60,
+      '归位到落点附近');
+    assert.ok(g.erupts.length === 1, '落地后埋下火柱');
+    assert.ok(g.dmgStats[0].map['凯风快晴'].n >= 1, '落地冲击已结算');
+
+    /* 把对手按在火墙中心直到火柱喷发：第二段伤害 */
+    for (let i = 0; i < 120 && g.dmgStats[0].map['凯风快晴'].n < 2; i++) {
+      M.Body.setPosition(foe.body, { x: fireX, y: fireY });
+      M.Body.setPosition(u.body, { x: 300, y: 700 });
+      g.step(STEP);
+    }
+    const st = g.dmgStats[0].map['凯风快晴'];
+    assert.eq(st.n, 2, '落地冲击 + 火墙各一次');
+    assert.eq(st.dmg, kf.def.dmg + kf.def.dmgFire);
+    assert.eq(1000 - foe.hp, kf.def.dmg + kf.def.dmgFire);
+  });
+
+  t('无双风神：限时强化移速 / 普攻间隔 / 贴身伤害，到期失效', () => {
+    const AI = TBP.require('core/ai');
+    const g = Game.create({ descriptor: desc('?t=aya|reimu'), seed: 89, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 400, 700], [1, 465, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const mf = u.skills.find(s => s.id === 'musou_fujin');
+    mf.cd = 0;
+
+    Skills.cast(g, u, mf);
+    u.casting.remain = 0.001;
+    g.step(STEP);
+    assert.ok(u.haste && u.haste.until > g.time, '强化生效');
+    assert.eq(g.speedOf(u), u.def.speed * mf.def.spdMul, '移速按 spdMul 提升');
+    assert.eq(g.speedOf(foe), foe.def.speed, '对手移速不变');
+
+    /* 普攻间隔倍率：atkCdMul 直接乘在本次普攻设置的冷却上 */
+    u.cd = 0; u.recover = 0;
+    AI.tryAttack(g, u);
+    assert.eq(u.cd, g.rules.cooldown * mf.def.atkCdMul, '普攻间隔乘以 atkCdMul');
+    u.haste.atkCdMul = 0.5;
+    u.cd = 0; u.recover = 0;
+    AI.tryAttack(g, u);
+    assert.eq(u.cd, g.rules.cooldown * 0.5, 'atkCdMul=0.5 时间隔减半');
+
+    /* 贴身追加伤害：同一目标在 touchCd 内只吃一次；伤害计入「无双风神」 */
+    for (let i = 0; i < 14; i++) {
+      M.Body.setPosition(u.body, { x: 400, y: 700 });
+      M.Body.setPosition(foe.body, { x: 465, y: 700 });
+      M.Body.setPosition(u.body, { x: 400, y: 700 });
+      g.step(STEP);
+    }
+    const st = g.dmgStats[0].map['无双风神'];
+    assert.ok(st && st.n === 1, '贴身伤害只结算一次（touchCd 内不重复）');
+    assert.eq(st.dmg, mf.def.touchDmg);
+
+    /* 到期：强化自动清空、移速恢复 */
+    for (let i = 0; i < 400 && u.haste; i++) {
+      M.Body.setPosition(u.body, { x: 400, y: 700 });
+      M.Body.setPosition(foe.body, { x: 465, y: 700 });
+      g.step(STEP);
+    }
+    assert.eq(u.haste, null, '强化到期清空');
+    assert.eq(g.speedOf(u), u.def.speed, '移速恢复');
   });
 
   t('move 模式只走位：不自动施放、不产生技能伤害', () => {

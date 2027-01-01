@@ -1,8 +1,7 @@
 /* =========================================================
  * js/content/skills/eirin.js — 八意永琳技能模板（模块 content/skills/eirin）
  * ---------------------------------------------------------
- * 已迁入：弓与箭（蓄力后散射高速箭）。
- * 待迁入：壶中银河（漩涡区域 + 吸附 + 组合技）。
+ * 已迁入：弓与箭（蓄力后散射高速箭）、壶中银河（椭圆漩涡：吸人 / 吸弹 / 每秒结算）。
  * ========================================================= */
 TBP.define('content/skills/eirin', ['core/skill-registry', 'core/skill-primitives', 'core/math'],
 function (Registry, Prims, U) {
@@ -52,6 +51,48 @@ function (Registry, Prims, U) {
           life: 1500, style: 'arrow'
         });
       }
+    }
+  });
+
+  /* --- 壶中银河：在对手脚下钉一个椭圆漩涡 --- */
+  Registry.register({
+    id: 'eirin_galaxy',
+    name: '壶中银河',
+    desc: '在对手脚下展开椭圆银河，吸走敌方弹幕并每秒伤害圈内所有敌人',
+    cd: 10000,
+    cast: 400,
+    range: 800,
+    dmg: 20,
+    rx: 300,
+    ry: 190,
+    dur: 4000,
+    every: 1000,
+    pull: 2.4,
+    swirl: 1.1,
+    grav: 18,
+    leash: 130,
+    yankMs: 280,
+    color: '#9b8cff',
+    color2: '#2a1b5e',
+    want: function (u, ctx) { return !!ctx.target && ctx.d < this.range; },
+    start: function (u, ctx) {
+      if (!ctx.target) return;
+      var g = ctx.game;
+      var A = g.arena;
+      var tp = ctx.tp;
+      var x = U.clamp(tp.x, A.x + 40, A.x + A.w - 40);
+      var y = U.clamp(tp.y, A.y + 40, A.y + A.h - 40);
+      Prims.spawnGalaxy(g, {
+        owner: u, team: u.team, skill: this,
+        x: x, y: y,
+        rx: this.rx, ry: this.ry,
+        life: this.dur,
+        dmg: this.dmg, every: this.every,
+        pull: this.pull, swirl: this.swirl,
+        grav: this.grav, leash: this.leash, yankMs: this.yankMs,
+        color: this.color, color2: this.color2, dmgColor: this.dmgColor
+      });
+      g.bus.emit('zone', { game: g, x: x, y: y, radius: Math.max(this.rx || 300, this.ry || 190), color: this.color });
     }
   });
 });

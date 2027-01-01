@@ -1,8 +1,7 @@
 /* =========================================================
  * js/content/skills/aya.js — 射命丸文技能模板（模块 content/skills/aya）
  * ---------------------------------------------------------
- * 已迁入：红叶扇风（三波递增风波）。
- * 待迁入：无双风神（musou_fujin）。
+ * 已迁入：红叶扇风（三波递增风波）、无双风神（限时强化：加速 / 减普攻间隔 / 残影 / 贴身追击）。
  * ========================================================= */
 TBP.define('content/skills/aya', ['core/skill-registry', 'core/skill-primitives', 'core/math'],
 function (Registry, Prims, U) {
@@ -62,6 +61,45 @@ function (Registry, Prims, U) {
           style: 'windarc', ang: ang
         });
       }
+    }
+  });
+
+  /* --- 无双风神：限时强化（移速 ×spdMul、普攻间隔 ×atkCdMul、残影与贴身追加伤害） --- */
+  Registry.register({
+    id: 'musou_fujin',
+    name: '无双风神',
+    desc: '4 秒限时强化：移速翻倍、普攻间隔减半，期间留下残影',
+    cd: 9000,
+    cast: 200,
+    range: 1600,        /* 全场都能起手 */
+    dmg: 0,
+    dur: 4000,
+    spdMul: 2,
+    atkCdMul: 0.5,
+    ghostEvery: 40,
+    touchDmg: 10,
+    touchCd: 400,
+    color: '#8fd0ff',
+    /* 已在强化中就别再放一次（白交一个 cd） */
+    want: function (u, ctx) {
+      return !u.haste || u.haste.until <= ctx.game.time;
+    },
+    start: function (u, ctx) {
+      var g = ctx.game;
+      u.haste = {
+        until: g.time + (this.dur || 4000),
+        spdMul: this.spdMul || 2,
+        atkCdMul: this.atkCdMul === undefined ? 0.5 : this.atkCdMul,
+        every: this.ghostEvery || 40,
+        t: 0,
+        touchDmg: this.touchDmg || 0,
+        touchCd: this.touchCd || 400,
+        touchRec: [],
+        skill: this,
+        color: this.color,
+        dmgColor: this.dmgColor
+      };
+      g.bus.emit('zone', { game: g, x: u.body.position.x, y: u.body.position.y, radius: u.def.radius * 3, color: this.color });
     }
   });
 });

@@ -1,8 +1,7 @@
 /* =========================================================
  * js/content/skills/yuka.js — 风见幽香技能模板（模块 content/skills/yuka）
  * ---------------------------------------------------------
- * 已迁入：双重魔炮（本体 + 分身交叉魔炮）。
- * 待迁入：花鸟风月（flower_field）。
+ * 已迁入：双重魔炮（本体 + 分身交叉魔炮）、花鸟风月（铺花轨迹：回血 / 掉血 / 减速 / 可被打掉）。
  * ========================================================= */
 TBP.define('content/skills/yuka', ['core/skill-registry', 'core/skill-primitives', 'core/math'],
 function (Registry, Prims, U) {
@@ -78,6 +77,64 @@ function (Registry, Prims, U) {
       /* 交叉点（对手所在处）额外炸一圈 */
       g.bus.emit('zone', { game: g, x: tp.x, y: tp.y, radius: 210, color: this.color });
       u._dualEcho = null;
+    }
+  });
+
+  /* --- 花鸟风月：施放后在轨迹上铺向日葵（开花后每秒：己方回血、敌人掉血并减速） --- */
+  Registry.register({
+    id: 'flower_field',
+    name: '花鸟风月',
+    desc: '接下来 4 秒，幽香走过的轨迹上会长出向日葵；每朵最长 4 秒，幽香在花中回血、对手掉血并被减速；花可以被弹幕、近战和范围伤害打掉',
+    cd: 8000,
+    cast: 400,
+    range: 1600,        /* 自身铺场，不需要够得着对手 */
+    dmg: 10,
+    color: '#ffd23e',
+    trailMs: 4000,      /* 铺花窗口 */
+    trailGap: 120,      /* 走多远长一朵 */
+    trailMax: 14,       /* 同时最多几朵（0 = 不限） */
+    bloomMs: 500,       /* 长出到开花 */
+    lifeMs: 4000,       /* 从长出算起的总寿命 */
+    fadeMs: 400,        /* 枯萎淡出 */
+    flowerHp: 50,       /* 每朵花的血量 */
+    flowerR: 34,        /* 每朵花的判定 / 视觉半径 */
+    effectR: 60,        /* 每朵花周围生效范围 */
+    every: 1000,        /* 回血 / 掉血结算间隔 */
+    heal: 10,
+    slowMul: 0.5,
+    slowMs: 160,
+    color2: '#ff8fb0',
+    want: function () { return true; },
+    start: function (u, ctx) {
+      var g = ctx.game;
+      var p = u.body.position;
+
+      /* 起手先长一朵：不然「接下来几秒」里要等走出第一步才看见花 */
+      var first = Prims.spawnFlower(g, {
+        owner: u, team: u.team, skill: this,
+        x: p.x, y: p.y,
+        flowerHp: this.flowerHp, flowerR: this.flowerR,
+        bloomMs: this.bloomMs, lifeMs: this.lifeMs, fadeMs: this.fadeMs,
+        every: this.every, heal: this.heal, dmg: this.dmg,
+        effectR: this.effectR, slowMul: this.slowMul, slowMs: this.slowMs,
+        color: this.color, color2: this.color2, dmgColor: this.dmgColor
+      });
+
+      /* 铺花窗口挂在单位上：剩余毫秒递减（时停时冻结），lastX/Y 记上一朵位置 */
+      u.flowerTrail = {
+        left: this.trailMs,
+        gap: this.trailGap,
+        max: this.trailMax,
+        lastX: first.x,
+        lastY: first.y,
+        skill: this,
+        flowerHp: this.flowerHp, flowerR: this.flowerR,
+        bloomMs: this.bloomMs, lifeMs: this.lifeMs, fadeMs: this.fadeMs,
+        every: this.every, heal: this.heal, dmg: this.dmg,
+        effectR: this.effectR, slowMul: this.slowMul, slowMs: this.slowMs,
+        color: this.color, color2: this.color2, dmgColor: this.dmgColor
+      };
+      g.bus.emit('flowerGrow', { game: g, flower: first });
     }
   });
 });

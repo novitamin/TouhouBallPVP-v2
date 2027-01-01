@@ -46,6 +46,9 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     this.roses = [];            /* 地底蔷薇实例列表（每次施放独立，可多朵共存） */
     this.aoes = [];             /* 延时区域轰炸（流星雨等）：到点爆炸 */
     this.slashes = [];          /* 锁定刀光（十字斩）：中心跟目标，延时沿臂线结算 */
+    this.flowers = [];          /* 向日葵（花鸟风月）：伪单位，可被打掉 */
+    this.galaxies = [];         /* 壶中银河：椭圆吸人吸弹 + 每秒结算 */
+    this.erupts = [];           /* 火柱（凯风快晴）：延迟矩形喷发 */
     this.time = 0;
     this.frames = 0;
     this.startT = this.rules.startDelay;
@@ -226,16 +229,21 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     return best || foe;
   };
 
+  /* 可被攻击的目标：真单位 + 向日葵（花会被弹幕/光束/范围顺手打到，但不进 units） */
   Game.prototype.hittables = function () {
-    return this.units;
+    return this.flowers && this.flowers.length ? this.units.concat(this.flowers) : this.units;
   };
 
   /* ============ 状态 / 速度 ============ */
   Game.prototype.speedOf = function (u) {
     var m = 1;
+    /* 限时强化（无双风神）：倍率只活在 u.haste 上，不写 def.speed */
+    if (u.haste && u.haste.until > this.time) m *= u.haste.spdMul || 1;
     for (var i = 0; i < u.status.length; i++) {
       if (u.status[i].spdMul) m *= u.status[i].spdMul;
     }
+    /* 花田减速（花鸟风月）：单一标记，重复踩只刷新时间，不叠乘 */
+    if (u.flowerSlow && this.time < u.flowerSlow.until) m *= u.flowerSlow.mul;
     return u.def.speed * m;
   };
 
@@ -343,6 +351,8 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
   Game.prototype.applyDamage = function (src, tgt, amount, opt) {
     opt = opt || {};
     if (!tgt || tgt.dead) return 0;
+    /* 跃起（凯风快晴）：人在空中，什么都打不到她 */
+    if (tgt.air) return 0;
 
     var i, hi, vi, gi, oi;
     if (opt.kind !== 'hit' && !opt.raw && src && src.status && src.status.length) {
@@ -408,8 +418,8 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
       }
     }
 
-    /* 击退（只对真单位生效）；opt.knockFrom 可指定击退来源点（如分身的交叉炮口） */
-    if (opt.knock && src && src.body) {
+    /* 击退（只对真单位生效；花没有物理体不击退）；opt.knockFrom 可指定击退来源点（如分身的交叉炮口） */
+    if (opt.knock && src && src.body && !tgt.flower) {
       var p = tgt.body.position;
       var fromPos = (opt.knockFrom && opt.knockFrom.x !== undefined) ? opt.knockFrom : src.body.position;
       var dir = U.norm(U.sub(p, fromPos));
@@ -452,6 +462,11 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
   /* ============ 阵亡 / 判胜 ============ */
   Game.prototype.kill = function (u) {
     if (u.dead) return;
+    /* 向日葵（花鸟风月）：从场上摘掉即可，不参与胜负结算 */
+    if (u.flower) {
+      Prims.breakFlower(this, u);
+      return;
+    }
     u.dead = true;
     M.Composite.remove(this.world, u.body);
     this.bus.emit('death', { game: this, unit: u });

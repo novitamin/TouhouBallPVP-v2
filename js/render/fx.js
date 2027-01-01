@@ -11,7 +11,7 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
   var V = RNG.visual;
 
   function create() {
-    var popups = [], rings = [], parts = [], beams = [], slashes = [], arcs = [], shake = 0, over = null;
+    var popups = [], rings = [], parts = [], beams = [], slashes = [], arcs = [], ghosts = [], shake = 0, over = null;
 
     function bind(bus) {
       bus.on('damage', function (p) {
@@ -159,6 +159,84 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
         shake = Math.max(shake, 20);
       });
 
+      /* 起跳（凯风快晴）：脚下踩散一圈 */
+      bus.on('jump', function (p) {
+        rings.push({ x: p.x, y: p.y, r0: 14, r1: 92, t: 0, life: 300, color: p.color || '#ff6a12', width: 12 });
+        shake = Math.max(shake, 9);
+      });
+
+      /* 落地砸击：白热冲击环 + 火星 */
+      bus.on('slam', function (p) {
+        rings.push({ x: p.x, y: p.y, r0: 20, r1: (p.radius || 150) * 1.1, t: 0, life: 320, color: '#ffffff', width: 16 });
+        rings.push({ x: p.x, y: p.y, r0: 16, r1: (p.radius || 150) * 0.85, t: 0, life: 380, color: '#ffb347', width: 12 });
+        for (var i = 0; i < 16; i++) {
+          var a = V.range(0, Math.PI * 2), sp = V.range(2, 10);
+          parts.push({
+            x: p.x, y: p.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1,
+            r: V.range(4, 9), color: i % 2 ? '#ffd23e' : (p.color || '#ff6a12'),
+            t: 0, life: V.range(320, 620)
+          });
+        }
+        shake = Math.max(shake, 22);
+      });
+
+      /* 火柱喷发（凯风快晴火墙）：白闪环 + 震屏 */
+      bus.on('erupt', function (p) {
+        rings.push({ x: p.x, y: p.y, r0: 20, r1: (p.halfW || 200) * 0.9, t: 0, life: 300, color: '#fff2c4', width: 14 });
+        shake = Math.max(shake, 24);
+      });
+
+      /* 花鸟风月：长花 / 开花 / 每秒结算 / 被打掉 */
+      bus.on('flowerGrow', function (p) {
+        var fl = p.flower;
+        if (!fl) return;
+        rings.push({ x: fl.x, y: fl.y, r0: 6, r1: fl.r * 1.6, t: 0, life: 240, color: fl.color, width: 4 });
+      });
+      bus.on('flowerBloom', function (p) {
+        var fl = p.flower;
+        if (!fl) return;
+        rings.push({ x: fl.x, y: fl.y, r0: 12, r1: fl.effectR, t: 0, life: 300, color: fl.color, width: 5 });
+        for (var i = 0; i < 5; i++) {
+          var a = V.range(0, Math.PI * 2), sp = V.range(1, 3.5);
+          parts.push({
+            x: fl.x, y: fl.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 0.5,
+            r: V.range(2.5, 5), color: i % 2 ? fl.color : (fl.color2 || '#ff8fb0'),
+            t: 0, life: V.range(260, 480)
+          });
+        }
+      });
+      bus.on('flowerBreak', function (p) {
+        var fl = p.flower;
+        if (!fl) return;
+        rings.push({ x: fl.x, y: fl.y, r0: fl.r * 0.6, r1: fl.r * 2.2, t: 0, life: 240, color: fl.color, width: 6 });
+        for (var i = 0; i < 8; i++) {
+          var a = V.range(0, Math.PI * 2), sp = V.range(1.5, 5);
+          parts.push({
+            x: fl.x, y: fl.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            r: V.range(3, 6), color: i % 2 ? fl.color : '#7fd44a',
+            t: 0, life: V.range(260, 460)
+          });
+        }
+      });
+      bus.on('flowerTick', function (p) {
+        var fl = p.flower;
+        if (!fl) return;
+        rings.push({ x: fl.x, y: fl.y, r0: 8, r1: fl.effectR * 0.8, t: 0, life: 220, color: fl.color, width: 3 });
+      });
+
+      /* 壶中银河每秒结算：轻震屏（不画边界环） */
+      bus.on('galaxyTick', function () {
+        shake = Math.max(shake, 4);
+      });
+
+      /* 无双风神：残影（纯视觉，固定淡化） */
+      bus.on('ghostTrail', function (p) {
+        ghosts.push({ x: p.x, y: p.y, color: p.color || '#8fd0ff', t: 0, life: 260 });
+      });
+      bus.on('hasteHit', function (p) {
+        rings.push({ x: p.x, y: p.y, r0: 10, r1: 58, t: 0, life: 200, color: p.color || '#8fd0ff', width: 6 });
+      });
+
       /* 刀光（十字斩）：中心 + 角度 + 半长 + 宽度 */
       bus.on('slash', function (p) {
         slashes.push({
@@ -191,6 +269,10 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
       for (i = arcs.length - 1; i >= 0; i--) {
         arcs[i].t += dt;
         if (arcs[i].t >= arcs[i].life) arcs.splice(i, 1);
+      }
+      for (i = ghosts.length - 1; i >= 0; i--) {
+        ghosts[i].t += dt;
+        if (ghosts[i].t >= ghosts[i].life) ghosts.splice(i, 1);
       }
       for (i = parts.length - 1; i >= 0; i--) {
         var q = parts[i];
@@ -232,6 +314,17 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
     /* 碎粒 + 光束 + 伤害飘字（画在单位之后） */
     function drawOver(ctx) {
       var i;
+      for (i = 0; i < ghosts.length; i++) {
+        var gg = ghosts[i];
+        var gk = gg.t / gg.life;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 0.35 * (1 - gk));
+        ctx.fillStyle = gg.color;
+        ctx.beginPath();
+        ctx.arc(gg.x, gg.y, 26 * (1 - gk * 0.4), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
       for (i = 0; i < beams.length; i++) {
         var b = beams[i];
         var bk = b.t / b.life;

@@ -50,7 +50,7 @@ core               配置、数学、随机、事件、对阵描述、对局引�
 core/skill-registry     id → 模板（纯登记，避免循环依赖）
 core/skill-primitives   招式原语：spawnProjectile / beam / areaDamage / dash / update
 core/skills             运行时：按 id 把角色数据套进模板（数据覆盖默认值）；冷却 / 前摇 / AI 施放
-content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya / remilia / youmu / koishi / yuyuko / eirin / yuka / flandre / aya 已迁入 17 个技能）
+content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya / remilia / youmu / koishi / yuyuko / eirin / yuka / flandre / aya / mokou 已迁入 21 个技能）
 ```
 
 - 模板只管逻辑（want / onCast / tick / start）与默认值，数值（cd / dmg / cast / range / hits / color）以 `js/data/characters-data.js` 为准；调数值不用改技能代码。
@@ -61,6 +61,10 @@ content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya / rem
 - **时间停止（全局非唯一）**：每次施放都是独立实例（`game.tstops = [{ side, t0, until }]`），没有全局互斥门闩，同队多人 / 多方都可以各自放。定身规则：`Game.syncTimeStops()` 每帧同步——定身所有非施放方队伍（同队队友不受影响）；同一单位被多个实例覆盖时取最晚结束时间（续到最长，不累加）；任意实例生效期间全场所有弹幕冻结（`skill-primitives.updateProjectiles` 的 `freezeAll`，位置与寿命都暂停）。时停自带刀阵用投射物的 `holdUntil` 悬挂，到期那一帧上膛齐射。
 - **红雾（每人独立）**：`game.mists = [{ owner, team, ... }]`，每个施放者只挡自己的上一片（同一人不能叠两片），同队/不同队多人可各放各的、多片共存叠加结算；任意时停生效期间整体冻结。
 - **地底蔷薇（全局非唯一）**：`game.roses = [{ owner, team, x, y, r, born, grow, until, goneAt, ... }]`，每次施放独立实例、可多朵并存。边界修正放在物理步进之后（`Prims.postUpdate`）：逐朵独立约束非拥有者阵营单位（按施放顺序推回，保持各自在圈内/圈外一侧），拥有者及其队友不受影响、弹幕穿透；撞墙伤害冷却全场共享（单位 `u.roseCd`）。渲染每帧按 `roseRadiusAt` 画生长/淡出圈。
+- **向日葵（花鸟风月）**：`game.flowers = [{ owner, team, x, y, r, hp, t, bloomMs, lifeMs, fadeMs, ... }]`，伪单位：进 `hittables()`（弹幕/光束/范围顺手可打，`Game.kill` 分岔到 `Prims.breakFlower`），不进 `units`（不会被索敌、不参与胜负）；无物理体（`body` 是假壳，击退对它跳过）。起手先长一朵，`u.flowerTrail` 在 `trailMs` 内每走 `trailGap` 长一朵（受 `trailMax` 上限约束）；开花后每 `every` 给圈内敌方掉血、施放者回血，并给敌方挂 `u.flowerSlow` 减速标记（单一标记每帧刷新，`Game.speedOf` 读取）。
+- **壶中银河**：`game.galaxies = [{ owner, team, x, y, rx, ry, life, dmg, every, pull, swirl, grav, leash, yankMs, t, dmgT }]`，在 `Prims.postUpdate`（物理之后）做位置级拉扯：圈内敌方被弱吸 + 拖出 `leash` 后猛拽 `yankMs`，冲刺/被击退放行；圈内非己方弹幕被吸向核心并吞掉（带阻尼螺旋吸入）；每 `every` 对圈内所有敌人结算伤害；任意时停生效期间整体冻结。
+- **火柱与跃起砸地（凯风快晴）**：`game.erupts = [{ x, y, halfW, halfH, dmg, delay, dur, t, fired }]`（矩形判定，延迟到点喷发一次），`Prims.jumpSlam/landSlam` 让单位进入 `u.air`：摘掉碰撞掩码、速度清零、AI 不接管（`AI.updateUnit` 提前返回）、`applyDamage` 对 `u.air` 返回 0（空中无敌），到时落到落点并砸出范围伤害 + 火柱。
+- **限时强化（无双风神）**：`u.haste = { until, spdMul, atkCdMul, touchDmg, touchCd, touchRec }`，`Game.speedOf` 乘 `spdMul`，`AI.tryAttack` 把 `atkCdMul` 乘在本次普攻冷却上，`Prims.updateHastes` 每帧处理残影通知与贴身追加伤害（按目标各自记冷却）；到时自动清空。
 
 ## 页面壳（多页面 + 共享草稿）
 
@@ -103,7 +107,7 @@ play.html    对局      只认 URL 里的 MatchDescriptor（没带队伍时回�
 - **P2c 多页面壳**（已实现 · 待验收）：`index.html` 主界面（模式卡片）、`setup.html` 阵容设置（`content/modes` 模板驱动）、`content/mutations` + 异变数据、`app/session`（草稿持久化与链接互转）；旧直链 `index.html?t=...` 自动转到 `play.html`。
 - **P3 内容迁入**（进行中 · P3a 已实现待验收）：
   - P3a 技能运行时与原语：`core/skill-registry`、`core/skill-primitives`（投射物 / 光束 / 范围 / 突进）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、首批 5 个技能（灵梦 阴阳玉·梦想封印、魔理沙 魔炮、咲夜 投掷飞刀·时间停止）、渲染增加弹幕与技能冷却点、fx 增加光束 / 起手 / 领域特效。
-  - P3b 技能迁移（进行中）：已迁入 17 个技能（蕾米莉亚 冈格尼尔·红雾、妖梦 瞬步斩·十字斩、恋 地底蔷薇、魔理沙 流星雨、幽幽子 死枪·无寿国、永琳 弓与箭、幽香 双重魔炮、芙兰 莱瓦汀、文 红叶扇风）；红雾「每人独立」、地底蔷薇「每次施放独立实例」均为非唯一改造。原语新增吸血弹 / 穿透突进 / 游荡弹与限次命中回气 / 光束自定义开火点 / 扇形横扫（`arcDamage`）/ 红雾实例 / 蔷薇边界（`postUpdate`）/ 延时区域轰炸（`spawnAoe`）/ 锁定刀光（`spawnSlash`），渲染新增蔷薇圈、红雾色罩、箭矢、蝶弹、幽灵与弧形风刃造型，fx 新增刀光残影、落点冲击环、分身出场与扇形横扫。
+  - P3b 技能迁移（进行中）：已迁入 21 个技能（蕾米莉亚 冈格尼尔·红雾、妖梦 瞬步斩·十字斩、恋 地底蔷薇、魔理沙 流星雨、幽幽子 死枪·无寿国、永琳 弓与箭·壶中银河、幽香 双重魔炮·花鸟风月、芙兰 莱瓦汀、文 红叶扇风·无双风神、妹红 凯风快晴）；红雾「每人独立」、地底蔷薇「每次施放独立实例」均为非唯一改造。原语新增吸血弹 / 穿透突进 / 游荡弹与限次命中回气 / 光束自定义开火点 / 扇形横扫（`arcDamage`）/ 红雾实例 / 蔷薇边界（`postUpdate`）/ 延时区域轰炸（`spawnAoe`）/ 锁定刀光（`spawnSlash`）/ 向日葵 / 壶中银河 / 火柱 / 跃起砸地 / 限时强化，渲染新增蔷薇圈、红雾色罩、箭矢、蝶弹、幽灵、弧形风刃、向日葵、银河漩涡、火墙与空中偏移，fx 新增刀光残影、落点冲击环、分身出场、扇形横扫、起跳落地、花的生长与打落、残影特效。
   - 之后：其余 25 个技能模板逐个迁入（再遇到全局唯一按「改非唯一，先与用户确认口径」处理）、异变三层钩子（`content/mutations` 数据已就绪，引擎消费待接）、N 队通用化收尾。
 - **P4 表现层**：渲染按层/实体拆分注册，音频、伤害统计、HUD、图鉴 / 编辑器 / 视频导出页（作为主界面次入口接入壳）。
 - **P5 视频管线**：视频导出模式（固定步进逐帧、离线音轨、批量、meta.json、版本化）。
