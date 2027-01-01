@@ -13,5 +13,6 @@ window.TBP_MANIFEST = [
   'js/core/rng.js',
   'js/core/events.js',
   'js/core/match-descriptor.js',
+  'js/content/skill-schema.js',
   'js/content/characters.js'
 ];

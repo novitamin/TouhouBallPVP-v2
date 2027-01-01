@@ -10,8 +10,9 @@ Phase 0–1 地基阶段：
 
 - 模块内核（`js/kernel.js`）：`TBP.define` / `TBP.require`，无构建、显式依赖
 - 通用底层模块：配置、数学、随机（逻辑流与视觉流分离）、事件总线、对阵描述（MatchDescriptor）
-- 角色数据接入与校验（`js/content/characters.js`）
-- 测试：`node tests/run.js`
+- 技能 schema 单源（`js/content/skill-schema.js`）：38 个技能的默认值、专属字段（原 SKILL_EXTRA）、行文案（原 SKILL_LABEL）合并到一份数据，编辑器与校验共用
+- 角色数据接入与校验（`js/content/characters.js`）：角色字段 + 技能字段/未知技能 id 统一校验
+- 测试：`node tests/run.js`（47 项）
 
 游戏入口页面与对局引擎将在后续里程碑加入，见 [docs/architecture.md](docs/architecture.md)。
 

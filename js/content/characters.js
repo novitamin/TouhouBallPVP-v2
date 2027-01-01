@@ -5,7 +5,7 @@
  * 之后由 editor.html 自动维护）。本模块只做读取 + 结构校验，
  * 不修改原始数据、不依赖技能模板（技能 id 是否存在由技能注册表再校验）。
  * ========================================================= */
-TBP.define('content/characters', function () {
+TBP.define('content/characters', ['content/skill-schema'], function (SkillSchema) {
   'use strict';
 
   var RAW = (typeof window !== 'undefined' && window.CHARACTERS) ? window.CHARACTERS : {};
@@ -34,15 +34,10 @@ TBP.define('content/characters', function () {
       bad('.skills', 'skills 必须是数组');
     } else {
       c.skills.forEach(function (s, i) {
-        var p = '.skills[' + i + ']';
-        if (!s || typeof s !== 'object') { bad(p, '技能项必须是对象'); return; }
-        if (typeof s.id !== 'string' || !s.id) bad(p + '.id', '缺少技能 id');
-        if (!isNum(s.cd) || s.cd < 0) bad(p + '.cd', 'cd 必须是非负数');
-        if (!isNum(s.dmg) || s.dmg < 0) bad(p + '.dmg', 'dmg 必须是非负数');
-        if (s.enabled !== undefined && typeof s.enabled !== 'boolean') bad(p + '.enabled', 'enabled 必须是布尔值');
-        if (s.range !== undefined && (!isNum(s.range) || s.range < 0)) bad(p + '.range', 'range 必须是非负数');
-        if (s.cast !== undefined && (!isNum(s.cast) || s.cast < 0)) bad(p + '.cast', 'cast 必须是非负数');
-        if (s.hits !== undefined && (!isNum(s.hits) || s.hits < 1)) bad(p + '.hits', 'hits 必须是 ≥1 的数');
+        /* 单个技能的字段校验统一交给 skill-schema（含未知 id / 未知参数） */
+        SkillSchema.validate(s, 'CHARACTERS.' + id + '.skills[' + i + ']').forEach(function (it) {
+          out.push(it);
+        });
       });
     }
     return out;
