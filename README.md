@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-Phase 0–2 已完成（v0.3.0 已推送）；当前待验收：**P3b 技能迁移第二批**（技能运行时 + 已迁入 13 个技能）。
+Phase 0–2 已完成（v0.3.0 已推送）；当前待验收：**P3b 技能迁移第三批**（技能运行时 + 已迁入 17 个技能）。
 
 ### 页面与流程
 
@@ -25,9 +25,9 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 选人草稿存在 localStorage（`tbp.v2.draft`），刷新 / 回到 setup 不丢；模式模板定义在 `js/content/modes.js`
 - 命令行无渲染跑局：`node tools/sim.js`
 - 浏览器自动冒烟：`node tools/smoke-browser.js`（`--url` / `--wait` / `--shot` / `--eval` / `--pre`）
-- 测试：`node tests/run.js`（93 项）
+- 测试：`node tests/run.js`（97 项）
 
-> 尚未实现：其余 25 个技能、异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
+> 尚未实现：其余 21 个技能、异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
 
 已完成模块：
 
@@ -35,7 +35,7 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 引擎（P2）：`content/roster`、`core/game`（任意队伍数、物理、伤害、普攻、判胜、统计、事件）、`core/ai`、`core/sim`
 - 表现与入口（P2b）：`render/fx`（飘字 / 冲击环 / 碎粒 / 屏震 / 结算 / 光束）、`render/renderer`（固定 1080×1440、立绘 / 血条 / 技能冷却点 / 弹幕 / HUD / 结算遮罩）、`app/play`
 - 外壳（P2c）：`app/home`、`app/setup`、`app/session`（草稿与链接互转）、`content/modes`（模式模板）、`content/mutations` + `js/data/mutations-data.js`（异变数据与抽卡约束）
-- 技能（P3）：`core/skill-registry`、`core/skill-primitives`（投射物 / 光束 / 范围 / 突进 / 红雾 / 蔷薇边界 / 延时区域轰炸 / 锁定刀光）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、`content/skills/{reimu,marisa,sakuya,remilia,youmu,koishi,yuyuko,eirin}`：阴阳玉、梦想封印、魔炮、流星雨、投掷飞刀、时间停止（全局非唯一）、冈格尼尔、红雾（每人独立）、瞬步斩、十字斩、地底蔷薇（每次施放独立实例）、死枪、弓与箭
+- 技能（P3）：`core/skill-registry`、`core/skill-primitives`（投射物 / 游荡弹 / 光束 / 扇形横扫 / 范围 / 突进 / 红雾 / 蔷薇边界 / 延时区域轰炸 / 锁定刀光）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、`content/skills/{reimu,marisa,sakuya,remilia,youmu,koishi,yuyuko,eirin,yuka,flandre,aya}`：阴阳玉、梦想封印、魔炮、流星雨、投掷飞刀、时间停止（全局非唯一）、冈格尼尔、红雾（每人独立）、瞬步斩、十字斩、地底蔷薇（每次施放独立实例）、死枪、弓与箭、无寿国、双重魔炮、莱瓦汀、红叶扇风
 
 ## 目录
 

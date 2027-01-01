@@ -46,6 +46,15 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       launched: false,
       ang: opt.ang || 0,
       healFrac: opt.healFrac || 0,
+      /* 游荡 / 限次命中（无寿国幽灵）：wander 时每隔 turnEvery 换向、恒速漂移；
+         hitLeft > 0 时打满这么多次就消散，没打满进 rearm 回气后能再碰同一目标 */
+      wander: opt.wander ? 1 : 0,
+      turnEvery: opt.turnEvery || 720,
+      turnAng: opt.turnAng !== undefined ? opt.turnAng : Math.atan2(opt.vy || 0, opt.vx || 0),
+      turnT: 0,
+      hitLeft: opt.hitLeft === undefined ? -1 : opt.hitLeft,
+      rearmMs: opt.rearmMs || 420,
+      rearm: 0,
       hitList: [],
       dead: false
     };
@@ -85,6 +94,29 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       }
 
       if (freezeAll) continue;
+
+      /* 回气：rearm 到期清空命中表，允许再次碰到同一目标 */
+      if (p.rearm > 0) {
+        p.rearm -= ms;
+        if (p.rearm <= 0) p.hitList.length = 0;
+      }
+
+      /* 游荡弹（无寿国幽灵）：每隔 turnEvery 随机换一个新朝向，再按固定角速度
+         转过去 —— 速度大小不变，只有方向在变；撞墙在下方安静折回 */
+      if (p.wander) {
+        p.turnT -= ms;
+        if (p.turnT <= 0) {
+          p.turnT = p.turnEvery;
+          p.turnAng = Math.atan2(p.vy, p.vx) + g.rng.range(-2.4, 2.4);
+        }
+        var curA = Math.atan2(p.vy, p.vx);
+        var difA = p.turnAng - curA;
+        while (difA > Math.PI) difA -= Math.PI * 2;
+        while (difA < -Math.PI) difA += Math.PI * 2;
+        var nA = curA + difA * Math.min(1, ms / 260);
+        p.vx = Math.cos(nA) * p.speed;
+        p.vy = Math.sin(nA) * p.speed;
+      }
 
       p.life -= ms;
       if (p.life <= 0) { p.dead = true; continue; }
@@ -127,7 +159,10 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       if (p.y - p.r < A.y + pad) { p.y = A.y + pad + p.r; p.vy = Math.abs(p.vy); wall = true; }
       else if (p.y + p.r > A.y + A.h - pad) { p.y = A.y + A.h - pad - p.r; p.vy = -Math.abs(p.vy); wall = true; }
       if (wall) {
-        if (p.bounce > 0) p.bounce--;
+        if (p.wander) {
+          /* 游荡体安静折回：按镜像后的速度重设目标角，不消耗反弹次数、不消散 */
+          p.turnAng = Math.atan2(p.vy, p.vx);
+        } else if (p.bounce > 0) p.bounce--;
         else { p.dead = true; continue; }
       }
 
@@ -147,7 +182,12 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
         });
         /* 吸血弹（冈格尼尔）：按实际造成伤害的比例回血 */
         if (p.healFrac && dealt > 0 && p.owner) g.heal(p.owner, dealt * p.healFrac);
-        if (p.pierce > 0) p.pierce--;
+        /* 限次命中（无寿国幽灵）：打满 hitLeft 次消散，没打满进回气等下一轮 */
+        if (p.hitLeft > 0) {
+          p.hitLeft--;
+          if (p.hitLeft <= 0) { p.dead = true; break; }
+          p.rearm = p.rearmMs;
+        } else if (p.pierce > 0) p.pierce--;
         else { p.dead = true; break; }
       }
     }
@@ -160,10 +200,13 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     list.length = w;
   }
 
-  /* ---------- 光束：瞬时直线判定 ---------- */
+  /* ---------- 光束：瞬时直线判定 ----------
+     opt.from = {x,y} 可从别的开火点发射（双重魔炮的分身）；默认施放者自身位置 */
   function beam(g, owner, dir, length, width, dmg, opt) {
     opt = opt || {};
-    var a = owner.body.position;
+    var a = (opt.from && opt.from.x !== undefined)
+      ? { x: opt.from.x, y: opt.from.y }
+      : owner.body.position;
     var b = { x: a.x + dir.x * length, y: a.y + dir.y * length };
     var hits = [];
     for (var i = 0; i < g.units.length; i++) {
@@ -174,13 +217,46 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     for (var j = 0; j < hits.length; j++) {
       g.applyDamage(owner, hits[j], dmg, {
         kind: 'skill', skill: opt.skill, color: opt.color, dmgColor: opt.dmgColor,
-        knock: opt.knock || 0, hitstop: opt.hitstop !== undefined ? opt.hitstop : 70
+        knock: opt.knock || 0, knockFrom: a,
+        hitstop: opt.hitstop !== undefined ? opt.hitstop : 70
       });
     }
     g.bus.emit('beam', {
       game: g, owner: owner, skill: opt.skill || null,
       x: a.x, y: a.y, dir: { x: dir.x, y: dir.y },
       length: length, width: width, color: opt.color || '#ffffff'
+    });
+    return hits;
+  }
+
+  /* ---------- 扇形横扫（莱瓦汀等）：朝向两侧各 halfArc 的扇面内一次性结算 ---------- */
+  function arcDamage(g, owner, dir, halfArc, radius, dmg, opt) {
+    opt = opt || {};
+    var p0 = owner.body.position;
+    var base = Math.atan2(dir.y, dir.x);
+    var hits = [];
+    for (var i = 0; i < g.units.length; i++) {
+      var e = g.units[i];
+      if (e.dead || e.team === owner.team) continue;
+      var dx = e.body.position.x - p0.x, dy = e.body.position.y - p0.y;
+      var d = Math.sqrt(dx * dx + dy * dy);
+      if (d > radius + e.def.radius) continue;
+      var ang = Math.atan2(dy, dx);
+      var diff = Math.atan2(Math.sin(ang - base), Math.cos(ang - base));
+      /* 近身按自身体积放宽角度（asin 补偿），贴身不会被扇面判定漏掉 */
+      var pad = d > 1 ? Math.asin(Math.min(1, e.def.radius / d)) : halfArc;
+      if (Math.abs(diff) > halfArc + pad) continue;
+      hits.push(e);
+    }
+    for (var j = 0; j < hits.length; j++) {
+      g.applyDamage(owner, hits[j], dmg, {
+        kind: 'skill', skill: opt.skill, color: opt.color, dmgColor: opt.dmgColor,
+        knock: opt.knock || 0, hitstop: opt.hitstop !== undefined ? opt.hitstop : 90
+      });
+    }
+    g.bus.emit('arc', {
+      game: g, x: p0.x, y: p0.y, base: base, half: halfArc,
+      r: radius, color: opt.color || '#ffffff', sweepMs: opt.sweepMs || 300
     });
     return hits;
   }
@@ -525,6 +601,7 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
   return {
     spawnProjectile: spawnProjectile,
     beam: beam,
+    arcDamage: arcDamage,
     areaDamage: areaDamage,
     dash: dash,
     spawnMist: spawnMist,

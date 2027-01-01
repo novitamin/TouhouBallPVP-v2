@@ -11,7 +11,7 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
   var V = RNG.visual;
 
   function create() {
-    var popups = [], rings = [], parts = [], beams = [], slashes = [], shake = 0, over = null;
+    var popups = [], rings = [], parts = [], beams = [], slashes = [], arcs = [], shake = 0, over = null;
 
     function bind(bus) {
       bus.on('damage', function (p) {
@@ -134,6 +134,31 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
         shake = Math.max(shake, 9);
       });
 
+      /* 分身出场（双重魔炮）：落点一圈 + 一小撮光点 */
+      bus.on('echo', function (p) {
+        rings.push({
+          x: p.x, y: p.y, r0: 12, r1: 78,
+          t: 0, life: 380, color: p.color || '#ffffff', width: 7
+        });
+        for (var i = 0; i < 8; i++) {
+          var a = V.range(0, Math.PI * 2), sp = V.range(1.5, 5);
+          parts.push({
+            x: p.x, y: p.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            r: V.range(3, 6), color: p.color || '#ffffff',
+            t: 0, life: V.range(260, 420)
+          });
+        }
+      });
+
+      /* 扇形横扫（莱瓦汀）：从起始角扫到终止角的扇面渐隐 + 亮弧 */
+      bus.on('arc', function (p) {
+        arcs.push({
+          x: p.x, y: p.y, base: p.base, half: p.half, r: p.r,
+          color: p.color || '#ff6a12', t: 0, life: 560, sweep: p.sweepMs || 300
+        });
+        shake = Math.max(shake, 20);
+      });
+
       /* 刀光（十字斩）：中心 + 角度 + 半长 + 宽度 */
       bus.on('slash', function (p) {
         slashes.push({
@@ -162,6 +187,10 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
       for (i = slashes.length - 1; i >= 0; i--) {
         slashes[i].t += dt;
         if (slashes[i].t >= slashes[i].life) slashes.splice(i, 1);
+      }
+      for (i = arcs.length - 1; i >= 0; i--) {
+        arcs[i].t += dt;
+        if (arcs[i].t >= arcs[i].life) arcs.splice(i, 1);
       }
       for (i = parts.length - 1; i >= 0; i--) {
         var q = parts[i];
@@ -239,6 +268,38 @@ TBP.define('render/fx', ['core/rng'], function (RNG) {
         ctx.beginPath();
         ctx.moveTo(-sl.halfLen, 0);
         ctx.lineTo(sl.halfLen, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+      for (i = 0; i < arcs.length; i++) {
+        var ar = arcs[i];
+        var ak = Math.min(1, ar.t / ar.sweep);
+        var fade = ar.t > ar.sweep
+          ? Math.max(0, 1 - (ar.t - ar.sweep) / Math.max(1, ar.life - ar.sweep))
+          : 1;
+        var lead = ar.base - ar.half + ar.half * 2 * ak;
+        ctx.save();
+        ctx.translate(ar.x, ar.y);
+        ctx.globalAlpha = fade * 0.3;
+        ctx.fillStyle = ar.color;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, ar.r, ar.base - ar.half, lead);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = fade * 0.95;
+        ctx.strokeStyle = ar.color;
+        ctx.lineWidth = 14;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(lead) * ar.r, Math.sin(lead) * ar.r);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffd23e';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(lead) * ar.r, Math.sin(lead) * ar.r);
         ctx.stroke();
         ctx.restore();
       }

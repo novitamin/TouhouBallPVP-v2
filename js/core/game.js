@@ -408,10 +408,11 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
       }
     }
 
-    /* 击退（只对真单位生效）*/
+    /* 击退（只对真单位生效）；opt.knockFrom 可指定击退来源点（如分身的交叉炮口） */
     if (opt.knock && src && src.body) {
       var p = tgt.body.position;
-      var dir = U.norm(U.sub(p, src.body.position));
+      var fromPos = (opt.knockFrom && opt.knockFrom.x !== undefined) ? opt.knockFrom : src.body.position;
+      var dir = U.norm(U.sub(p, fromPos));
       if (U.len(dir) < 0.1) {
         var ra = this.rng.range(0, Math.PI * 2);
         dir = { x: Math.cos(ra), y: Math.sin(ra) };

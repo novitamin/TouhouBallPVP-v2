@@ -331,6 +331,42 @@ TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitive
           ctx.beginPath();
           ctx.arc(0, 0, p.r * 0.35, 0, Math.PI * 2);
           ctx.fill();
+        } else if (p.style === 'ghost') {
+          /* 无寿国幽灵：半透明浮空，下摆小波浪 */
+          ctx.globalAlpha = 0.9;
+          ctx.shadowColor = p.color;
+          ctx.shadowBlur = 16;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(0, -p.r * 0.15, p.r, Math.PI, Math.PI * 2);
+          ctx.lineTo(p.r, p.r * 0.7);
+          ctx.quadraticCurveTo(p.r * 0.6, p.r * 1.1, p.r * 0.33, p.r * 0.65);
+          ctx.quadraticCurveTo(0, p.r * 1.1, -p.r * 0.33, p.r * 0.65);
+          ctx.quadraticCurveTo(-p.r * 0.6, p.r * 1.1, -p.r, p.r * 0.7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = 'rgba(255,255,255,0.85)';
+          ctx.beginPath();
+          ctx.arc(-p.r * 0.35, -p.r * 0.1, p.r * 0.18, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(p.r * 0.35, -p.r * 0.1, p.r * 0.18, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (p.style === 'windarc') {
+          /* 红叶扇风：朝前开口的弧形风刃 */
+          ctx.rotate(ang);
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = Math.max(4, p.r * 0.28);
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(-p.r * 0.55, 0, p.r * 1.25, -1.05, 1.05);
+          ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+          ctx.lineWidth = Math.max(2, p.r * 0.12);
+          ctx.beginPath();
+          ctx.arc(-p.r * 0.55, 0, p.r * 1.25, -0.9, 0.9);
+          ctx.stroke();
         } else {
           ctx.shadowColor = p.color;
           ctx.shadowBlur = 16;

@@ -67,4 +67,46 @@ function (Registry, Prims, U) {
       }
     }
   });
+
+  /* --- 无寿国：召唤多只游荡幽灵；敌人碰到受伤害，每只限次命中、存活到期消散 --- */
+  Registry.register({
+    id: 'wushouguo',
+    name: '无寿国',
+    desc: '召唤 5 只四处游荡的幽灵，敌人碰到受 10 点伤害；每只碰 2 次或存活 4 秒后消散',
+    cd: 7000,
+    cast: 300,
+    range: 1200,
+    dmg: 10,               /* 单次碰撞伤害 */
+    hits: 5,               /* 幽灵数量 */
+    dur: 4000,             /* 存活时长 ms */
+    hitMax: 2,             /* 每只最多碰几次 */
+    rearmMs: 420,          /* 碰一次后多久才能再碰同一个目标 */
+    speed: 4.6,            /* 游荡速度 */
+    turnEvery: 720,        /* 换向间隔 ms */
+    color: '#d9f2ff',
+    want: function (u, ctx) { return ctx.d < this.range; },
+    start: function (u, ctx) {
+      var g = ctx.game;
+      var A = g.arena;
+      var p0 = u.body.position;
+      var N = Math.max(1, this.hits | 0);
+      var spd = this.speed || 4.6;
+      /* 出生位置绕自己一圈均分、各自朝外飘 —— 一出手就围了一圈 */
+      for (var i = 0; i < N; i++) {
+        var a = Math.PI * 2 * (i + 0.5) / N + g.rng.range(-0.2, 0.2);
+        var rr = u.def.radius + 34;
+        Prims.spawnProjectile(g, {
+          owner: u, team: u.team, target: null, skill: this,
+          x: U.clamp(p0.x + Math.cos(a) * rr, A.x + 26, A.x + A.w - 26),
+          y: U.clamp(p0.y + Math.sin(a) * rr, A.y + 26, A.y + A.h - 26),
+          vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, speed: spd,
+          r: 24, dmg: this.dmg, color: this.color, dmgColor: this.dmgColor,
+          life: this.dur || 4000, knock: 5, style: 'ghost',
+          wander: 1, turnEvery: this.turnEvery || 720, turnAng: a,
+          hitLeft: this.hitMax || 2, rearmMs: this.rearmMs || 420
+        });
+      }
+      g.bus.emit('zone', { game: g, x: p0.x, y: p0.y, radius: u.def.radius * 3.1, color: this.color });
+    }
+  });
 });

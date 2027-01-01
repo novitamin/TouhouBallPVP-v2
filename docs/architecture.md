@@ -50,7 +50,7 @@ core               配置、数学、随机、事件、对阵描述、对局引�
 core/skill-registry     id → 模板（纯登记，避免循环依赖）
 core/skill-primitives   招式原语：spawnProjectile / beam / areaDamage / dash / update
 core/skills             运行时：按 id 把角色数据套进模板（数据覆盖默认值）；冷却 / 前摇 / AI 施放
-content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya 已迁入 5 个技能）
+content/skills/<角色>.js 各角色技能模板（reimu / marisa / sakuya / remilia / youmu / koishi / yuyuko / eirin / yuka / flandre / aya 已迁入 17 个技能）
 ```
 
 - 模板只管逻辑（want / onCast / tick / start）与默认值，数值（cd / dmg / cast / range / hits / color）以 `js/data/characters-data.js` 为准；调数值不用改技能代码。
@@ -103,7 +103,7 @@ play.html    对局      只认 URL 里的 MatchDescriptor（没带队伍时回�
 - **P2c 多页面壳**（已实现 · 待验收）：`index.html` 主界面（模式卡片）、`setup.html` 阵容设置（`content/modes` 模板驱动）、`content/mutations` + 异变数据、`app/session`（草稿持久化与链接互转）；旧直链 `index.html?t=...` 自动转到 `play.html`。
 - **P3 内容迁入**（进行中 · P3a 已实现待验收）：
   - P3a 技能运行时与原语：`core/skill-registry`、`core/skill-primitives`（投射物 / 光束 / 范围 / 突进）、`core/skills`（装配 / 冷却 / 前摇 / AI 施放）、首批 5 个技能（灵梦 阴阳玉·梦想封印、魔理沙 魔炮、咲夜 投掷飞刀·时间停止）、渲染增加弹幕与技能冷却点、fx 增加光束 / 起手 / 领域特效。
-  - P3b 技能迁移（进行中）：已迁入 13 个技能（新增 蕾米莉亚 冈格尼尔·红雾、妖梦 瞬步斩·十字斩、恋 地底蔷薇、魔理沙 流星雨、幽幽子 死枪、永琳 弓与箭）；红雾「每人独立」、地底蔷薇「每次施放独立实例」均为非唯一改造。原语新增吸血弹 / 穿透突进 / 红雾实例 / 蔷薇边界（`postUpdate`）/ 延时区域轰炸（`spawnAoe`）/ 锁定刀光（`spawnSlash`），渲染新增蔷薇圈、红雾色罩、箭矢与蝶弹造型，fx 新增刀光残影与落点冲击环。
+  - P3b 技能迁移（进行中）：已迁入 17 个技能（蕾米莉亚 冈格尼尔·红雾、妖梦 瞬步斩·十字斩、恋 地底蔷薇、魔理沙 流星雨、幽幽子 死枪·无寿国、永琳 弓与箭、幽香 双重魔炮、芙兰 莱瓦汀、文 红叶扇风）；红雾「每人独立」、地底蔷薇「每次施放独立实例」均为非唯一改造。原语新增吸血弹 / 穿透突进 / 游荡弹与限次命中回气 / 光束自定义开火点 / 扇形横扫（`arcDamage`）/ 红雾实例 / 蔷薇边界（`postUpdate`）/ 延时区域轰炸（`spawnAoe`）/ 锁定刀光（`spawnSlash`），渲染新增蔷薇圈、红雾色罩、箭矢、蝶弹、幽灵与弧形风刃造型，fx 新增刀光残影、落点冲击环、分身出场与扇形横扫。
   - 之后：其余 25 个技能模板逐个迁入（再遇到全局唯一按「改非唯一，先与用户确认口径」处理）、异变三层钩子（`content/mutations` 数据已就绪，引擎消费待接）、N 队通用化收尾。
 - **P4 表现层**：渲染按层/实体拆分注册，音频、伤害统计、HUD、图鉴 / 编辑器 / 视频导出页（作为主界面次入口接入壳）。
 - **P5 视频管线**：视频导出模式（固定步进逐帧、离线音轨、批量、meta.json、版本化）。

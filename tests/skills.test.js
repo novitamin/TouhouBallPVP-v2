@@ -26,9 +26,10 @@ module.exports = function (t, env) {
   }
   const STEP = 1000 / 60;
 
-  t('模板注册：已迁入 13 个技能，未迁入的静默跳过', () => {
-    assert.deepEq(Registry.ids(), ['cross_slash', 'death_shot', 'dream_seal', 'eirin_arrow', 'knife',
-      'master_spark', 'meteor', 'red_mist', 'spear', 'subterranean_rose', 'time_stop', 'yin_yang', 'youmu_rush']);
+  t('模板注册：已迁入 17 个技能，未迁入的静默跳过', () => {
+    assert.deepEq(Registry.ids(), ['cross_slash', 'death_shot', 'dream_seal', 'dual_spark', 'eirin_arrow',
+      'knife', 'laevatein', 'maple_fan', 'master_spark', 'meteor', 'red_mist', 'spear',
+      'subterranean_rose', 'time_stop', 'wushouguo', 'yin_yang', 'youmu_rush']);
     const g = Game.create({ descriptor: desc('?t=reimu|sakuya'), seed: 1, mode: 'move' });
     assert.deepEq(g.units[0].skills.map(s => s.id), ['yin_yang', 'dream_seal']);
     assert.deepEq(g.units[1].skills.map(s => s.id), ['time_stop', 'knife']);
@@ -477,6 +478,119 @@ module.exports = function (t, env) {
     assert.ok(st && st.n >= 1, '至少中间一箭命中');
     assert.eq(1000 - foe.hp, st.dmg);
     assert.eq(st.dmg, st.n * ea.def.dmg);
+  });
+
+  t('无寿国：环绕自己生成 N 只游荡幽灵，碰撞限次且回气后可再次命中', () => {
+    const g = Game.create({ descriptor: desc('?t=yuyuko|reimu'), seed: 47, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 700, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const w = u.skills.find(s => s.id === 'wushouguo');
+    w.cd = 0;
+    Skills.cast(g, u, w);
+    for (let i = 0; i < 25 && g.projectiles.length === 0; i++) g.step(STEP);
+    const ghosts = g.projectiles.filter(p => p.style === 'ghost');
+    assert.eq(ghosts.length, w.def.hits, '幽灵数量 = hits');
+    assert.ok(ghosts.every(p => p.wander === 1 && p.hitLeft === w.def.hitMax && p.rearmMs === w.def.rearmMs));
+
+    /* 把一只幽灵按在对手身上：命中一次后进入回气，回气结束前不重复结算，
+       结束后同一次施放的幽灵已打满 hitMax 次再碰一次就消散 */
+    const ghost = ghosts[0];
+    const hp0 = foe.hp;
+    for (let i = 0; i < 140 && !ghost.dead; i++) {
+      ghost.x = foe.body.position.x;
+      ghost.y = foe.body.position.y;
+      g.step(STEP);
+    }
+    assert.eq(hp0 - foe.hp, w.def.dmg * w.def.hitMax, '同一只幽灵最多命中 hitMax 次');
+    assert.eq(ghost.dead, true, '打满次数后消散');
+    const st = g.dmgStats[0].map['无寿国'];
+    assert.ok(st && st.n >= 2 && st.dmg === st.n * w.def.dmg);
+
+    /* 游荡到期：没打满次数的幽灵在 dur 后全部消散 */
+    pin(g, [[0, 200, 300], [1, 900, 1200]]);
+    for (let i = 0; i < 500 && g.projectiles.some(p => p.style === 'ghost'); i++) g.step(STEP);
+    assert.eq(g.projectiles.filter(p => p.style === 'ghost').length, 0, '到达存活时长后全部消散');
+  });
+
+  t('双重魔炮：分身落在对手侧后方，本体与分身同时开炮各结算一次', () => {
+    const g = Game.create({ descriptor: desc('?t=yuka|reimu'), seed: 53, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 700, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const ds = u.skills.find(s => s.id === 'dual_spark');
+    ds.cd = 0;
+
+    Skills.cast(g, u, ds);
+    assert.ok(u._dualEcho, '前摇开场就锁好分身位置');
+    const ex = u._dualEcho.x, ey = u._dualEcho.y;
+    assert.ok(ey < 700 || ey > 700, '分身在对手侧后方而不是同一条线上');
+
+    u.casting.remain = 0.001;
+    g.step(STEP);
+    assert.eq(u._dualEcho, null, '开炮后清掉分身引用');
+    const st = g.dmgStats[0].map['双重魔炮'];
+    assert.ok(st, '两次开火都命中');
+    assert.eq(st.n, 2, '两发各结算一次');
+    assert.eq(st.dmg, ds.def.dmg * 2);
+    assert.eq(1000 - foe.hp, ds.def.dmg * 2);
+    assert.ok(ex > 700, '分身站在对手另一侧');
+  });
+
+  t('莱瓦汀：扇形 90° 内命中、身后或侧面目标不受伤', () => {
+    const g = Game.create({ descriptor: desc('?t=flandre|reimu|marisa'), seed: 59, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 400, 700], [1, 640, 700], [2, 400, 1000]]);
+    const u = g.units[0], side = g.units[1], below = g.units[2];
+    u.target = side;
+    const lv = u.skills.find(s => s.id === 'laevatein');
+    lv.cd = 0;
+
+    Skills.cast(g, u, lv);
+    u.casting.remain = 0.001;
+    g.step(STEP);
+    const st = g.dmgStats[0].map['莱瓦汀'];
+    assert.ok(st && st.n === 1, '扇面内只命中正前方对手');
+    assert.eq(1000 - side.hp, lv.def.dmg);
+    assert.eq(below.hp, 1000, '正下方 90° 边界外不受伤');
+  });
+
+  t('红叶扇风：三波依次放大，出膛后逐波命中（数据伤害 20/30/40）', () => {
+    const g = Game.create({ descriptor: desc('?t=aya|reimu'), seed: 61, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 260, 700], [1, 700, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.target = foe;
+    const mf = u.skills.find(s => s.id === 'maple_fan');
+    mf.cd = 0;
+
+    Skills.cast(g, u, mf);
+    u.casting.remain = 0.001;
+    g.step(STEP);
+    const waves = g.projectiles.filter(p => p.style === 'windarc');
+    assert.eq(waves.length, 3, '三波风波');
+    assert.deepEq(waves.map(p => p.dmg), [mf.def.dmg, mf.def.dmg2, mf.def.dmg3].map((d, i) => d || mf.def.dmg));
+    assert.deepEq(waves.map(p => p.r), [mf.def.r, mf.def.r2, mf.def.r3]);
+    /* 三波靠 delay 拉开出膛时间（这一帧刚推进过，第二三波剩余延迟各少了一帧） */
+    const gap = mf.def.gap;
+    assert.eq(waves[0].delay, 0, '第一波立刻出膛');
+    assert.ok(Math.abs(waves[1].delay - (gap - STEP)) < 1e-6, '第二波延迟 ≈ gap');
+    assert.ok(Math.abs(waves[2].delay - (gap * 2 - STEP)) < 1e-6, '第三波延迟 ≈ 2×gap');
+
+    /* 把双方都按住，三波直线穿过对手位置 → 三波都应命中 */
+    for (let i = 0; i < 260 && (g.dmgStats[0].map['红叶扇风'] || { n: 0 }).n < 3; i++) {
+      M.Body.setPosition(u.body, { x: 260, y: 700 });
+      M.Body.setVelocity(u.body, { x: 0, y: 0 });
+      M.Body.setPosition(foe.body, { x: 700, y: 700 });
+      M.Body.setVelocity(foe.body, { x: 0, y: 0 });
+      g.step(STEP);
+    }
+    const st = g.dmgStats[0].map['红叶扇风'];
+    assert.ok(st, '至少一波命中');
+    assert.eq(st.n, 3, '三波都命中');
+    assert.eq(st.dmg, (mf.def.dmg || 0) + mf.def.dmg2 + mf.def.dmg3);
   });
 
   t('move 模式只走位：不自动施放、不产生技能伤害', () => {
