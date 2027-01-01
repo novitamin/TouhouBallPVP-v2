@@ -5,7 +5,7 @@
  * 只读 Game 状态与 FX 数据，不写对局状态、不消耗逻辑随机流。
  * 画：场地、立绘（未加载时退回色球）、血条与名字、特效、标题栏、结算遮罩。
  * ========================================================= */
-TBP.define('render/renderer', ['core/config', 'core/math'], function (C, U) {
+TBP.define('render/renderer', ['core/config', 'core/math', 'core/skill-primitives'], function (C, U, Prims) {
   'use strict';
 
   var FONT = '"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
@@ -50,6 +50,69 @@ TBP.define('render/renderer', ['core/config', 'core/math'], function (C, U) {
       ctx.strokeStyle = 'rgba(255,255,255,0.16)';
       ctx.lineWidth = 2;
       ctx.strokeRect(a.x + 8, a.y + 8, a.w - 16, a.h - 16);
+      ctx.restore();
+    }
+
+    /* 地底蔷薇：每朵独立画圈（生长曲线与判定共用 Prims.roseRadiusAt） */
+    function drawRoses(game) {
+      var list = game.roses || [];
+      if (!list.length) return;
+      for (var i = 0; i < list.length; i++) {
+        var r = list[i];
+        if (game.time >= r.goneAt) continue;
+        var cur = Prims.roseRadiusAt(r, game.time);
+        if (cur < 4) continue;
+        var fade = game.time <= r.until
+          ? 1
+          : Math.max(0, 1 - (game.time - r.until) / Math.max(1, r.goneAt - r.until));
+
+        ctx.save();
+        ctx.globalAlpha = 0.13 * fade;
+        ctx.fillStyle = r.color;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, cur, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalAlpha = 0.92 * fade;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, cur, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = 0.6 * fade;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([10, 14]);
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, Math.max(1, cur - 14), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.globalAlpha = 0.5 * fade;
+        ctx.fillStyle = r.color;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, 10, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    /* 红雾：叠一层低透明度色罩 + 场地内描边（多片每片各叠一层，重叠处更深） */
+    function drawMists(game) {
+      var list = game.mists || [];
+      if (!list.length) return;
+      var a = C.arena;
+      ctx.save();
+      for (var i = 0; i < list.length; i++) {
+        ctx.globalAlpha = 0.10;
+        ctx.fillStyle = list[i].color;
+        ctx.fillRect(a.x, a.y, a.w, a.h);
+        ctx.globalAlpha = 0.5;
+        ctx.strokeStyle = list[i].color;
+        ctx.lineWidth = 6;
+        ctx.strokeRect(a.x + 4, a.y + 4, a.w - 8, a.h - 8);
+      }
       ctx.restore();
     }
 
@@ -324,6 +387,8 @@ TBP.define('render/renderer', ['core/config', 'core/math'], function (C, U) {
       ctx.fillRect(-100, -100, W + 200, H + 200);
 
       drawArena();
+      drawMists(game);
+      drawRoses(game);
       if (fx) fx.drawUnder(ctx);
 
       /* 按 y 排序：靠下的后画，贴身时前后遮挡正确 */

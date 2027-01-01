@@ -26,8 +26,9 @@ module.exports = function (t, env) {
   }
   const STEP = 1000 / 60;
 
-  t('模板注册：已迁入 5 个技能，未迁入的静默跳过', () => {
-    assert.deepEq(Registry.ids(), ['dream_seal', 'knife', 'master_spark', 'time_stop', 'yin_yang']);
+  t('模板注册：已迁入 9 个技能，未迁入的静默跳过', () => {
+    assert.deepEq(Registry.ids(), ['dream_seal', 'knife', 'master_spark', 'red_mist', 'spear',
+      'subterranean_rose', 'time_stop', 'yin_yang', 'youmu_rush']);
     const g = Game.create({ descriptor: desc('?t=reimu|sakuya'), seed: 1, mode: 'move' });
     assert.deepEq(g.units[0].skills.map(s => s.id), ['yin_yang', 'dream_seal']);
     assert.deepEq(g.units[1].skills.map(s => s.id), ['time_stop', 'knife']);
@@ -220,6 +221,163 @@ module.exports = function (t, env) {
     assert.eq(1000 - foe.hp, ds.def.dmg);
     assert.eq(ds.def.dmg, 80);
     assert.eq(u.dash, null, '撞到后突进结束');
+  });
+
+  t('冈格尼尔：直飞命中并按实际伤害一半吸血', () => {
+    const bus = Events.create();
+    const heals = [];
+    bus.on('heal', p => heals.push(p.amount));
+    const g = Game.create({ descriptor: desc('?t=remilia|marisa'), seed: 13, mode: 'move', events: bus });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 700], [1, 620, 700]]);
+    const u = g.units[0], foe = g.units[1];
+    u.hp = 700;
+    u.target = foe;
+    const sp = u.skills.find(s => s.id === 'spear');
+    sp.cd = 0;
+
+    Skills.cast(g, u, sp);
+    const hpBefore = foe.hp;
+    for (let i = 0; i < 200 && foe.hp === hpBefore; i++) g.step(STEP);
+    assert.ok(foe.hp < hpBefore, '血枪应命中');
+    assert.eq(hpBefore - foe.hp, sp.def.dmg);
+    assert.eq(sp.def.dmg, 60);
+    assert.ok(heals.indexOf(30) >= 0, '应回复伤害一半（30），实际 ' + JSON.stringify(heals));
+    assert.eq(u.hp, 730);
+  });
+
+  t('瞬步斩：穿透突进，路径上的敌人各吃一次伤害且不停车', () => {
+    const g = Game.create({ descriptor: desc('?t=youmu|marisa,remilia'), seed: 17, mode: 'move' });
+    g.startT = 1e9;
+    /* 目标 1 在冲刺路径上；目标 2 放在路径侧面（距离在判定半径内，但不会被目标 1 的击退连带撞飞） */
+    pin(g, [[0, 250, 700], [1, 500, 700], [2, 560, 850]]);
+    const u = g.units[0];
+    u.target = g.units[1];
+    const rush = u.skills.find(s => s.id === 'youmu_rush');
+    rush.cd = 0;
+
+    Skills.cast(g, u, rush);
+    assert.ok(u.dash, '瞬发进入突进');
+    assert.eq(u.dash.through, true);
+    for (let i = 0; i < 40; i++) g.step(STEP);
+
+    assert.eq(1000 - g.units[1].hp, rush.def.dmg, '目标 1 吃伤害');
+    assert.eq(1000 - g.units[2].hp, rush.def.dmg, '目标 2 也被穿过并吃伤害');
+    assert.eq(g.dmgStats[0].map['瞬步斩'].n, 2);
+    assert.eq(g.dmgStats[0].map['瞬步斩'].dmg, rush.def.dmg * 2);
+  });
+
+  t('红雾·每人独立：同队两名蕾米各一片共存互不阻挡', () => {
+    const g = Game.create({ descriptor: desc('?t=remilia,remilia|reimu,marisa'), seed: 19, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 250, 500], [1, 250, 900], [2, 700, 500], [3, 700, 900]]);
+    const a = g.units[0], b = g.units[1];
+    a.hp = 600; b.hp = 600;
+    a.target = g.units[2]; b.target = g.units[3];
+    const ma = a.skills.find(s => s.id === 'red_mist');
+    const mb = b.skills.find(s => s.id === 'red_mist');
+    ma.cd = 0; mb.cd = 0;
+
+    Skills.cast(g, a, ma);
+    for (let i = 0; i < 31; i++) g.step(STEP);
+    assert.eq(g.mists.length, 1);
+    assert.eq(g.mists[0].owner, a);
+
+    /* 同一施放者不能叠自己的第二片 */
+    ma.cd = 0;
+    assert.eq(Skills.cast(g, a, ma), false, '同一蕾米已有自己的红雾时不能再放');
+
+    /* 同队另一名蕾米可放自己的（旧版按队唯一会挡） */
+    Skills.cast(g, b, mb);
+    for (let i = 0; i < 31; i++) g.step(STEP);
+    assert.eq(g.mists.length, 2, '同队两名蕾米各一片共存');
+    assert.ok(g.mists[0].owner === a && g.mists[1].owner === b);
+
+    const e0 = g.units[2], e1 = g.units[3];
+    const hpE = [e0.hp, e1.hp];
+    for (let i = 0; i < 70; i++) g.step(STEP);
+    assert.ok(e0.hp < hpE[0] && e1.hp < hpE[1], '敌方全场掉血');
+    assert.ok(a.hp > 600 && b.hp > 600, '己方因红雾回血');
+  });
+
+  t('地底蔷薇·非唯一：双方各施放一朵可并存（无全局门闩）', () => {
+    const g = Game.create({ descriptor: desc('?t=koishi|koishi'), seed: 23, mode: 'move' });
+    g.startT = 1e9;
+    pin(g, [[0, 400, 700], [1, 700, 700]]);
+    const a = g.units[0], b = g.units[1];
+    a.target = b; b.target = a;
+    const ra = a.skills.find(s => s.id === 'subterranean_rose');
+    const rb = b.skills.find(s => s.id === 'subterranean_rose');
+    ra.cd = 0; rb.cd = 0;
+
+    Skills.cast(g, a, ra);
+    for (let i = 0; i < 31; i++) g.step(STEP);
+    assert.eq(g.roses.length, 1, '第一朵蔷薇长出');
+    assert.ok(Math.abs(g.roses[0].x - b.body.position.x) < 1e-6, '圆心在对手身上');
+    assert.ok(g.roses[0].r >= 90);
+
+    Skills.cast(g, b, rb);
+    for (let i = 0; i < 31; i++) g.step(STEP);
+    assert.eq(g.roses.length, 2, '对手随后也能种自己的花墙，两朵并存');
+    assert.ok(g.roses[0].owner === a && g.roses[1].owner === b);
+    assert.ok(g.dmgStats[0].casts['地底蔷薇'] === 1 && g.dmgStats[1].casts['地底蔷薇'] === 1);
+  });
+
+  t('地底蔷薇·约束与共享伤害冷却（逐朵独立约束 + 全场共享 roseCd）', () => {
+    const Prims = TBP.require('core/skill-primitives');
+    const bus = Events.create();
+    const dmg = [];
+    bus.on('damage', p => dmg.push({ amount: p.amount, skill: p.opt && p.opt.skill && p.opt.skill.name }));
+    const g = Game.create({ descriptor: desc('?t=koishi|marisa'), seed: 29, mode: 'move', events: bus });
+    g.startT = 1e9;
+    pin(g, [[0, 300, 400], [1, 700, 700]]);
+    const a = g.units[0], foe = g.units[1];
+    const rad = foe.def.radius;
+    const now = g.time;
+    const skill = { name: '地底蔷薇' };
+    const r1 = Prims.spawnRose(g, { owner: a, team: 0, skill, x: 700, y: 700, r: 200, color: '#3f8dff', dmg: 20, every: 600, grow: 1, until: now + 5000, goneAt: now + 5500 });
+    Prims.spawnRose(g, { owner: a, team: 0, skill, x: 900, y: 700, r: 200, color: '#3f8dff', dmg: 20, every: 600, grow: 1, until: now + 5000, goneAt: now + 5500 });
+    g.time += 50;   /* 让花墙长成（grow=1ms） */
+
+    /* 1) 圈内越界（想穿向圈外）→ 被拉回圈内边界 */
+    M.Body.setPosition(foe.body, { x: 700 + r1.r - 30, y: 700 });
+    M.Body.setVelocity(foe.body, { x: 0, y: 0 });
+    Prims.postUpdate(g, STEP);
+    const dist = Math.abs(foe.body.position.x - 700);
+    assert.ok(dist <= r1.r - rad + 0.5, '越界应被拉回圈内，实际距离 ' + dist);
+
+    /* 2) 贴着内缘朝外压 → 吃一次 20 伤，并设置共享冷却 */
+    const innerD = r1.r - rad - 20;   /* 在 touch 与 lim 之间 */
+    M.Body.setPosition(foe.body, { x: 700 + innerD, y: 700 });
+    M.Body.setVelocity(foe.body, { x: 6, y: 0 });
+    const t0 = g.time;
+    Prims.postUpdate(g, STEP);
+    assert.eq(dmg.length, 1, '压墙应受一次伤害');
+    assert.eq(dmg[0].amount, 20);
+    assert.eq(dmg[0].skill, '地底蔷薇');
+    assert.ok(foe.roseCd > t0, '设置共享冷却');
+    assert.eq(foe.hp, 1000 - 20);
+
+    /* 3) 同一时间被另一朵花墙压住 → 共享冷却期间不掉血 */
+    const innerD2 = 200 - rad - 20;
+    M.Body.setPosition(foe.body, { x: 900 - innerD2, y: 700 });
+    M.Body.setVelocity(foe.body, { x: -6, y: 0 });
+    Prims.postUpdate(g, STEP);
+    assert.eq(dmg.length, 1, '共享冷却：600ms 内另一朵也不造成伤害');
+    assert.eq(foe.hp, 1000 - 20);
+
+    /* 4) 冷却结束后另一朵可再次造成伤害 */
+    g.time = t0 + 700;
+    M.Body.setPosition(foe.body, { x: 900 - innerD2, y: 700 });
+    M.Body.setVelocity(foe.body, { x: -6, y: 0 });
+    Prims.postUpdate(g, STEP);
+    assert.eq(dmg.length, 2, '冷却结束后第二朵花墙可再次造成伤害');
+    assert.eq(foe.hp, 1000 - 40);
+
+    /* 5) 到期清空 */
+    g.time = now + 6000;
+    Prims.postUpdate(g, STEP);
+    assert.eq(g.roses.length, 0, '枯萎后实例移除');
   });
 
   t('move 模式只走位：不自动施放、不产生技能伤害', () => {

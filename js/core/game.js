@@ -42,6 +42,8 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     this.units = [];
     this.projectiles = [];
     this.tstops = [];           /* 时间停止实例列表：{ side, t0, until }，可多个同时存在 */
+    this.mists = [];            /* 红雾实例列表（每人独立，可多片共存） */
+    this.roses = [];            /* 地底蔷薇实例列表（每次施放独立，可多朵共存） */
     this.time = 0;
     this.frames = 0;
     this.startT = this.rules.startDelay;
@@ -611,6 +613,7 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims) {
     Skills.update(this, ms);
     Prims.update(this, ms);
     M.Engine.update(this.engine, ms);
+    Prims.postUpdate(this, ms);     /* 物理步进之后：蔷薇边界修正（不能放在物理前，否则下一帧被顶回去） */
   };
 
   return {

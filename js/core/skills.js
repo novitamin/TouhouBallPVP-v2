@@ -13,7 +13,8 @@
  * ========================================================= */
 TBP.define('core/skills',
 ['core/math', 'core/skill-registry', 'core/skill-primitives',
-  'content/skills/reimu', 'content/skills/marisa', 'content/skills/sakuya'],
+  'content/skills/reimu', 'content/skills/marisa', 'content/skills/sakuya',
+  'content/skills/remilia', 'content/skills/youmu', 'content/skills/koishi'],
 function (U, Registry, Prims) {
   'use strict';
 

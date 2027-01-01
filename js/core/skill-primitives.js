@@ -45,6 +45,7 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       holdUntil: opt.holdUntil !== undefined && opt.holdUntil !== null ? opt.holdUntil : null,
       launched: false,
       ang: opt.ang || 0,
+      healFrac: opt.healFrac || 0,
       hitList: [],
       dead: false
     };
@@ -140,10 +141,12 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
         var rr = u.def.radius + p.r;
         if (dx * dx + dy * dy > rr * rr) continue;
         p.hitList.push(u);
-        g.applyDamage(p.owner, u, p.dmg, {
+        var dealt = g.applyDamage(p.owner, u, p.dmg, {
           kind: 'skill', skill: p.skill, color: p.color, dmgColor: p.dmgColor,
           knock: p.knock, hitstop: p.knock ? 60 : 40
         });
+        /* 吸血弹（冈格尼尔）：按实际造成伤害的比例回血 */
+        if (p.healFrac && dealt > 0 && p.owner) g.heal(p.owner, dealt * p.healFrac);
         if (p.pierce > 0) p.pierce--;
         else { p.dead = true; break; }
       }
@@ -205,7 +208,8 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     return hits;
   }
 
-  /* ---------- 突进：沿方向高速冲刺，撞到第一个敌人即结算并停下 ---------- */
+  /* ---------- 突进：沿方向高速冲刺；默认撞到第一个敌人就停，
+     opt.through = true 时穿透（途径所有敌人各吃一次，不停车） ---------- */
   function dash(g, owner, dir, speed, ms, dmg, opt) {
     opt = opt || {};
     owner.dash = {
@@ -217,6 +221,7 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       color: opt.color || '#ffffff',
       dmgColor: opt.dmgColor || null,
       knock: opt.knock || 0,
+      through: !!opt.through,
       hit: []
     };
     g.bus.emit('dash', { game: g, unit: owner, dir: { x: dir.x, y: dir.y }, color: opt.color || '#ffffff' });
@@ -230,6 +235,7 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
       var d = u.dash;
       if (!d) continue;
       if (g.time >= d.until) { u.dash = null; continue; }
+      if (g.stunned(u)) continue;          /* 被时停定身：突进冻结 */
 
       if (M) M.Body.setVelocity(u.body, { x: d.dir.x * d.speed, y: d.dir.y * d.speed });
 
@@ -243,8 +249,156 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
           kind: 'skill', skill: d.skill, color: d.color, dmgColor: d.dmgColor,
           knock: d.knock, hitstop: 80
         });
-        u.dash = null;
-        break;
+        if (!d.through) { u.dash = null; break; }
+      }
+    }
+  }
+
+  /* ---------- 红雾：全场持续区域（每个施放者独立一片，可多片共存） ---------- */
+  function spawnMist(g, opt) {
+    if (!g.mists) g.mists = [];
+    var m = {
+      owner: opt.owner || null,
+      team: opt.team !== undefined ? opt.team : (opt.owner ? opt.owner.team : -1),
+      skill: opt.skill || null,
+      dmg: opt.dmg || 10,
+      heal: opt.heal || 0,
+      color: opt.color || '#c9364a',
+      dmgColor: opt.dmgColor || null,
+      ms: opt.ms || 4000,
+      every: opt.every || 1000,
+      t: 0,
+      nextTick: 0
+    };
+    g.mists.push(m);
+    return m;
+  }
+
+  function updateMists(g, ms) {
+    var list = g.mists;
+    if (!list || !list.length) return;
+    /* 任意时停生效期间：红雾整体冻结（与弹幕同口径） */
+    if (g.tstopActive && g.tstopActive().length > 0) return;
+
+    for (var i = list.length - 1; i >= 0; i--) {
+      var m = list[i];
+      m.t += ms;
+
+      /* 每 every 结算一次：敌方全场掉血，己方全员回血（t < ms 兜住最后一下） */
+      if (m.t >= m.nextTick && m.t < m.ms) {
+        m.nextTick += m.every;
+        for (var j = 0; j < g.units.length; j++) {
+          var eu = g.units[j];
+          if (eu.dead || eu.team === m.team) continue;
+          g.applyDamage(m.owner, eu, m.dmg, {
+            kind: 'skill', skill: m.skill, color: m.color, dmgColor: m.dmgColor,
+            knock: 0, hitstop: 1
+          });
+        }
+        if (m.heal > 0) {
+          for (var k = 0; k < g.units.length; k++) {
+            var hu = g.units[k];
+            if (hu.dead || hu.team !== m.team) continue;
+            g.heal(hu, m.heal);
+          }
+        }
+      }
+
+      if (m.t >= m.ms) list.splice(i, 1);
+    }
+  }
+
+  /* ---------- 地底蔷薇：非唯一边界（每次施放一朵，可多朵共存） ----------
+     用户口径：逐朵独立约束（按施放顺序依次推回），伤害冷却全场共享（单位只记一个 roseCd）。
+     每朵：圆内/外两侧都拦（按单位当前在圈内还是圈外保持该侧）；
+     施放者及其队友不受这朵约束；弹幕不归这里管（天然穿墙）。 */
+  function spawnRose(g, opt) {
+    if (!g.roses) g.roses = [];
+    var r = {
+      owner: opt.owner || null,
+      team: opt.team !== undefined ? opt.team : (opt.owner ? opt.owner.team : -1),
+      skill: opt.skill || null,
+      x: opt.x,
+      y: opt.y,
+      r: opt.r,
+      color: opt.color || '#3f8dff',
+      dmg: opt.dmg || 20,
+      every: opt.every === undefined ? 600 : opt.every,
+      knock: opt.knock || 0,
+      hitstop: opt.hitstop === undefined ? 46 : opt.hitstop,
+      born: g.time,
+      grow: opt.grow === undefined ? 380 : opt.grow,
+      until: opt.until,
+      goneAt: opt.goneAt
+    };
+    g.roses.push(r);
+    return r;
+  }
+
+  function roseRadiusAt(r, time) {
+    var prog = Math.max(0, Math.min(1, (time - r.born) / Math.max(1, r.grow)));
+    return r.r * (1 - Math.pow(1 - prog, 3));
+  }
+
+  function updateRoses(g) {
+    var list = g.roses;
+    if (!list || !list.length) return;
+    var M = window.Matter;
+    var A = g.arena;
+
+    for (var ri = list.length - 1; ri >= 0; ri--) {
+      if (g.time >= list[ri].goneAt) list.splice(ri, 1);
+    }
+
+    for (var k = 0; k < list.length; k++) {
+      var r = list[k];
+      if (g.time >= r.until) continue;                 /* 淡出期只渲染，不再挡人 */
+      var cur = roseRadiusAt(r, g.time);
+      if (cur < 8) continue;
+      var pad = U.clamp(cur * 0.25, 37, 63);
+
+      for (var ui = 0; ui < g.units.length; ui++) {
+        var u = g.units[ui];
+        if (u.dead) continue;
+        if (r.owner && (u === r.owner || u.team === r.team)) continue;
+
+        var p = u.body.position, rad = u.def.radius;
+        var dx = p.x - r.x, dy = p.y - r.y;
+        var d = Math.sqrt(dx * dx + dy * dy);
+        if (d < 1e-4) { dx = 1; dy = 0; d = 1e-4; }
+        if (cur <= rad + 3) continue;                  /* 圈比人还小：圈不住谁 */
+
+        var inside = d < cur;
+        var nx = dx / d, ny = dy / d;
+        var v = u.body.velocity;
+        var vn = v.x * nx + v.y * ny;
+        var lim = inside ? (cur - rad - 0.6) : (cur + rad + 0.6);
+        var touch = inside ? (cur - rad - pad) : (cur + rad + pad);
+        var over = inside ? (d > lim) : (d < lim);
+        var hit = inside ? (touch > 2 && d > touch) : (d < touch);
+
+        if (over) {
+          var tx = U.clamp(r.x + nx * lim, A.x + rad, A.x + A.w - rad);
+          var ty = U.clamp(r.y + ny * lim, A.y + rad, A.y + A.h - rad);
+          if (M) M.Body.setPosition(u.body, { x: tx, y: ty });
+        }
+        if (!hit) continue;
+
+        /* 撞 vs 蹭：法向速度够大才算撞 */
+        var pressing = inside ? vn > 1.6 : vn < -1.6;
+        if (!pressing) continue;
+
+        if (inside ? vn > 0 : vn < 0) {
+          if (M) M.Body.setVelocity(u.body, { x: v.x - vn * nx * 1.6, y: v.y - vn * ny * 1.6 });
+        }
+
+        /* 全场共享冷却：被任意一朵撞后 r.every 毫秒内免疫所有花墙伤害 */
+        if ((u.roseCd || 0) > g.time) continue;
+        var dealt = g.applyDamage(r.owner, u, r.dmg, {
+          kind: 'skill', skill: r.skill, color: r.color, dmgColor: r.color,
+          knock: r.knock, hitstop: r.hitstop
+        });
+        if (dealt > 0) u.roseCd = Math.max(u.roseCd || 0, g.time + r.every);
       }
     }
   }
@@ -252,6 +406,12 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
   function update(g, ms) {
     updateDashes(g, ms);
     updateProjectiles(g, ms);
+    updateMists(g, ms);
+  }
+
+  /* 物理步进之后调用：边界类修正（蔷薇）必须放在引擎算完位置之后 */
+  function postUpdate(g, ms) {
+    updateRoses(g);
   }
 
   return {
@@ -259,6 +419,10 @@ TBP.define('core/skill-primitives', ['core/math'], function (U) {
     beam: beam,
     areaDamage: areaDamage,
     dash: dash,
-    update: update
+    spawnMist: spawnMist,
+    spawnRose: spawnRose,
+    roseRadiusAt: roseRadiusAt,
+    update: update,
+    postUpdate: postUpdate
   };
 });
