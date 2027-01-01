@@ -11,8 +11,8 @@
  *   · 所有计时用传入的 ms（固定 1000/60），不读系统时钟
  *   · 同一 描述(队伍+模式) + 种子 → 同一结果（胜负 / 血量 / 帧数 / 事件序列）
  * ========================================================= */
-TBP.define('core/game', ['core/config', 'core/math', 'core/rng', 'core/events', 'content/roster', 'core/ai', 'core/skills', 'core/skill-primitives', 'core/skill-entities'],
-function (C, U, RNG, Events, Roster, AI, Skills, Prims, Entities) {
+TBP.define('core/game', ['core/config', 'core/math', 'core/rng', 'core/events', 'content/roster', 'core/mutations', 'core/ai', 'core/skills', 'core/skill-primitives', 'core/skill-entities'],
+function (C, U, RNG, Events, Roster, Mutations, AI, Skills, Prims, Entities) {
   'use strict';
 
   var M = window.Matter;
@@ -34,6 +34,9 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims, Entities) {
 
     this.teams = o.setup.teams;
     this.setupErrors = o.setup.errors.slice();
+    /* 异变（本局参数表 + 生效 id 列表）：折叠在 create() 里完成，
+       各读数点（如 Skills.update 的 cdRate）只读 this.mut.params */
+    this.mut = o.mut || null;
     this.multiTeam = this.teams.some(function (t) { return t.units.length > 1; });
 
     this.engine = M.Engine.create({ gravity: { x: 0, y: 0 } });
@@ -914,6 +917,13 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims, Entities) {
         (setup.errors.length ? '：' + setup.errors.join('；') : ''));
     }
 
+    /* 异变折叠：未知 / 未实装 / 互斥问题进 errors（并入 setupErrors），
+       不抛错不崩。A 层挂点：装配期异变在这里改本局克隆出来的 def，
+       characters-data 原始数据不受影响（改完才建单位，数值自然生效）。 */
+    var muts = Mutations.resolve(descriptor.muts);
+    Mutations.applyDefs(setup.teams, muts.params);
+    setup.errors = setup.errors.concat(muts.errors);
+
     var mode = opt.mode || descriptor.mode || 'fight';
     if (!MODES[mode]) throw new Error('[TBP] 未知对局模式: ' + mode);
 
@@ -935,6 +945,7 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims, Entities) {
     return new Game({
       descriptor: descriptor,
       setup: setup,
+      mut: muts,
       seed: seed,
       mode: mode,
       rules: rules,
@@ -1032,6 +1043,11 @@ function (C, U, RNG, Events, Roster, AI, Skills, Prims, Entities) {
     M.Engine.update(this.engine, ms);
     Entities.update(this, ms);      /* 人偶 / 残影 / 结界波 / 竖墙 / 神签 / 列车（物理之后：位置接管要压过物理） */
     Prims.postUpdate(this, ms);     /* 物理步进之后：蔷薇边界修正（不能放在物理前，否则下一帧被顶回去） */
+
+    /* C 层挂点：场上事件异变（陨石 / 传送 / 空投 / 中立 / 神签）的每帧
+       ticker。Mutations.tick 内部判空自守，没挂异变时零开销；
+       实装时注意时停期间冻结（tick 内判 g.tstopActive()）。 */
+    Mutations.tick(this, ms);
   };
 
   return {

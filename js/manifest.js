@@ -17,6 +17,7 @@ window.TBP_MANIFEST = [
   'js/content/characters.js',
   'js/content/roster.js',
   'js/content/mutations.js',
+  'js/core/mutations.js',
   'js/content/modes.js',
   'js/content/codex.js',
   'js/content/editor-model.js',

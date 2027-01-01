@@ -218,13 +218,14 @@ function (Codex, Chars, Mutations) {
       sec.appendChild(el('h2', 'mut-group-title', g.label + '（' + items.length + '）'));
       var grid = el('div', 'mut-cards');
       items.forEach(function (m) {
-        var card = el('div', 'mut-card');
+        var card = el('div', 'mut-card' + (m.available === false ? ' unavailable' : ''));
         card.setAttribute('data-layer', m.layer);
         var top = el('div', 'mut-top');
         top.appendChild(el('div', 'mut-name', m.name));
         var tags = el('div', 'mut-tags');
         tags.appendChild(el('span', 'mut-tag layer', Mutations.layerLabel(m.layer)));
         tags.appendChild(el('span', 'mut-tag ghost', m.tag));
+        if (m.available === false) tags.appendChild(el('span', 'mut-tag off', '未实装'));
         top.appendChild(tags);
         card.appendChild(top);
         card.appendChild(el('p', 'mut-desc', m.desc));

@@ -144,14 +144,15 @@ function (Chars, Schema, Mutations) {
     });
   }
 
-  /* 异变按层级分组（A/B/C） */
+  /* 异变按层级分组（A/B/C）。图鉴展示全量数据（含 available:false 的
+     未实装项，页面会给它们标「未实装」）；抽取页口径的过滤在 content/mutations */
   function mutationGroups() {
     var groups = [];
     ['A', 'B', 'C'].forEach(function (layer) {
       groups.push({
         layer: layer,
         label: Mutations.layerLabel(layer),
-        items: Mutations.list().filter(function (m) { return m.layer === layer; })
+        items: Mutations.listAll().filter(function (m) { return m.layer === layer; })
       });
     });
     return groups;

@@ -20,6 +20,7 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--t') out.t = argv[++i] || '';
+    else if (k === '--mut') out.mut = argv[++i] || '';
     else if (k === '--seed') out.seed = Number(argv[++i]);
     else if (k === '--mode') out.mode = argv[++i] || '';
     else if (k === '--json') out.json = true;
@@ -55,7 +56,7 @@ function statLines(r) {
 function main() {
   const opt = parseArgs(process.argv.slice(2));
   if (opt.help) {
-    console.log('用法：node tools/sim.js [--t "a,b|c,d"] [--seed n] [--mode fight|skill|move] [--json]');
+    console.log('用法：node tools/sim.js [--t "a,b|c,d"] [--mut "cd_half,hp_double"] [--seed n] [--mode fight|skill|move] [--json]');
     process.exit(0);
   }
 
@@ -66,7 +67,11 @@ function main() {
   const Events = TBP.require('core/events');
 
   if (opt.t) {
-    const desc = MD.parseQuery('?t=' + opt.t + (opt.mode ? '&mode=' + opt.mode : ''));
+    /* --mut 与 play 页链接同格式：逗号分隔的异变 id（未知 id 会被
+       core/mutations 记进 setupErrors 并忽略，不崩） */
+    const desc = MD.parseQuery('?t=' + opt.t +
+      (opt.mut ? '&mut=' + opt.mut : '') +
+      (opt.mode ? '&mode=' + opt.mode : ''));
     const bus = Events.create();
     const counts = { attack: 0, damage: 0, death: 0, roundOver: 0 };
     Object.keys(counts).forEach(k => bus.on(k, () => counts[k]++));
@@ -74,6 +79,7 @@ function main() {
     if (opt.json) { console.log(JSON.stringify(r, null, 2)); return; }
     console.log('');
     console.log('对阵：' + r.teams.join(' vs ') + '　种子：' + r.seed + '　模式：' + r.mode);
+    if (r.descriptor.muts.length) console.log('异变：' + r.descriptor.muts.join(', '));
     const tail = (r.cut ? '·安全阀截断' : '');
     console.log('结果：' + (r.winner < 0
       ? '平手（' + verdict(r) + tail + '）'

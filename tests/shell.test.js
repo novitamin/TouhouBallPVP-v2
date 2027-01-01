@@ -27,19 +27,19 @@ module.exports = function (t, env) {
     assert.eq(Muts.conflict('hp_double', 'meteor'), false);
   });
 
-  t('随机抽异变：数量正确且互不冲突', () => {
+  t('随机抽异变：只在可选池内抽、互不冲突、不重复', () => {
+    /* 可选池目前只有 cd_half（其余 24 条 available:false 未实装） */
+    assert.eq(Muts.selectableCount(), 1);
+    assert.deepEq(Muts.list().map(m => m.id), ['cd_half']);
+    assert.eq(Muts.listAll().length, 25, '全量数据保留 25 条设计');
     const seq = [0.91, 0.33, 0.67, 0.14, 0.78, 0.42, 0.05, 0.88, 0.21, 0.56];
     let i = 0;
     const rand = () => seq[(i++) % seq.length];
     for (let k = 0; k < 20; k++) {
       const ids = Muts.roll(3, [], rand);
-      assert.eq(ids.length, 3);
-      assert.eq(new Set(ids).size, 3, '重复抽取: ' + ids.join(','));
-      for (let a = 0; a < ids.length; a++) {
-        for (let b = a + 1; b < ids.length; b++) {
-          assert.eq(Muts.conflict(ids[a], ids[b]), false, ids[a] + ' 与 ' + ids[b] + ' 冲突');
-        }
-      }
+      assert.eq(ids.length, 1, '池子只有 1 张：抽 3 也只给 1（不兜底重复）');
+      assert.eq(new Set(ids).size, ids.length, '重复抽取: ' + ids.join(','));
+      ids.forEach(id => assert.eq(id, 'cd_half'));
     }
   });
 
@@ -97,7 +97,8 @@ module.exports = function (t, env) {
     assert.eq(d.grid[0][0], 'marisa', 'ghost 被清空后补未使用的默认角色');
     assert.eq(d.grid[0][1], 'reimu');
     assert.eq(d.mutCount, 3);
-    assert.eq(d.muts.length, 3);
+    /* hp_double 合法但不在可选池，roll 只能从 cd_half 补 1 张 */
+    assert.eq(d.muts.length, 2);
     assert.eq(d.muts[0], 'hp_double');
     assert.eq(d.muts.indexOf('ghost'), -1);
     for (let a = 0; a < d.muts.length; a++) {
@@ -192,10 +193,10 @@ module.exports = function (t, env) {
     }
   });
 
-  t('异变数量越界被夹住并自动补齐', () => {
+  t('异变数量越界被夹住；可选池不足时按池子大小补齐', () => {
     const d = Session.sanitize({ mode: 'random', mutCount: 99, muts: [] });
     assert.eq(d.mutCount, 3);
-    assert.eq(d.muts.length, 3);
+    assert.eq(d.muts.length, 1, '可选池只有 cd_half：抽 3 也只给 1');
     const m = Session.sanitize({ mode: 'random', mutCount: -5 });
     assert.eq(m.mutCount, 1);
     assert.eq(m.muts.length, 1);

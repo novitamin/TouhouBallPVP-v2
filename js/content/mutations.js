@@ -4,7 +4,10 @@
  * 数据源：js/data/mutations-data.js（window.MUTATIONS / window.MUT_LAYER_LABEL）。
  * 本模块只做读取、校验与抽卡约束（同组互斥 / excludes 死牌）：
  *   · UI（setup 页）用它列卡片、随机抽异变
- *   · 引擎消费异变在 P3 接入；这里不执行任何效果
+ *   · 引擎消费异变在 core/mutations；这里不执行任何效果
+ * 可选池（available）：数据里 available:false 的条目（尚未实装）不出现在
+ *   list() / roll() 里；get / has / conflict 仍认全量数据 —— 旧链接带了
+ *   未实装 id 不会变成「未知异变」，由 core/mutations 记提示忽略。
  * 随机走传入的 rand 函数（默认 Math.random）—— 选人属于 UI 层，不消耗对局逻辑随机。
  * ========================================================= */
 TBP.define('content/mutations', function () {
@@ -15,7 +18,8 @@ TBP.define('content/mutations', function () {
   var ID_RE = /^[a-z0-9_]+$/;
   var LAYERS = { A: true, B: true, C: true };
 
-  var list = [];
+  var list = [];          /* 全量数据（含未实装） */
+  var selectable = [];    /* 可选池（available !== false，抽取页口径） */
   var byId = Object.create(null);
   var ids = [];
   var issues = [];
@@ -35,6 +39,7 @@ TBP.define('content/mutations', function () {
       layer: LAYERS[raw.layer] ? raw.layer : 'A',
       group: raw.group ? String(raw.group) : '',
       excludes: Array.isArray(raw.excludes) ? raw.excludes.slice() : [],
+      available: raw.available !== false,
       tag: raw.tag ? String(raw.tag) : '异变',
       desc: raw.desc ? String(raw.desc) : '',
       note: raw.note ? String(raw.note) : ''
@@ -42,6 +47,7 @@ TBP.define('content/mutations', function () {
     list.push(m);
     byId[m.id] = m;
     ids.push(m.id);
+    if (m.available) selectable.push(m);
   });
 
   function get(id) { return (typeof id === 'string' && byId[id]) ? byId[id] : null; }
@@ -61,7 +67,8 @@ TBP.define('content/mutations', function () {
     return false;
   }
 
-  /* 随机抽 n 个与 base 不冲突的异变；抽不满时允许兜底重复（数量少、极端情况才发生） */
+  /* 随机抽 n 个与 base 不冲突的「可选」异变：只在可选池内抽、不重复、
+     抽干即止（池子小于 n 时返回池子大小，不再兜底重复）。 */
   function roll(n, baseIds, rand) {
     n = Math.max(0, Number(n) | 0);
     rand = typeof rand === 'function' ? rand : Math.random;
@@ -71,7 +78,7 @@ TBP.define('content/mutations', function () {
       if (m && !used.some(function (u) { return u.id === m.id; })) used.push(m);
     });
     var out = [];
-    var pool = list.filter(function (m) {
+    var pool = selectable.filter(function (m) {
       return !used.some(function (u) { return conflict(u, m); });
     });
     while (out.length < n && pool.length) {
@@ -80,19 +87,23 @@ TBP.define('content/mutations', function () {
       used.push(pick);
       pool = pool.filter(function (m) { return !conflict(pick, m); });
     }
-    var guard = 0;
-    while (out.length < n && list.length && guard++ < n * 4) {
-      out.push(list[Math.floor(rand() * list.length) % list.length].id);
-    }
     return out;
   }
 
   return {
+    /* 抽取页口径：只列可选池（available !== false） */
     list: function () {
-      return list.map(function (m) {
-        return { id: m.id, name: m.name, layer: m.layer, group: m.group, excludes: m.excludes.slice(), tag: m.tag, desc: m.desc, note: m.note };
+      return selectable.map(function (m) {
+        return { id: m.id, name: m.name, layer: m.layer, group: m.group, excludes: m.excludes.slice(), available: m.available, tag: m.tag, desc: m.desc, note: m.note };
       });
     },
+    /* 全量数据（含 available:false 的未实装项），图鉴 / 后台盘点用 */
+    listAll: function () {
+      return list.map(function (m) {
+        return { id: m.id, name: m.name, layer: m.layer, group: m.group, excludes: m.excludes.slice(), available: m.available, tag: m.tag, desc: m.desc, note: m.note };
+      });
+    },
+    selectableCount: function () { return selectable.length; },
     ids: function () { return ids.slice(); },
     count: function () { return list.length; },
     get: get,

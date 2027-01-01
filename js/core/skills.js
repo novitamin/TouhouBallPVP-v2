@@ -108,13 +108,18 @@ function (U, Registry, Prims) {
   function update(g, ms) {
     var i, u, s;
 
+    /* 异变钩子（B 层·冷却推进）：mut=cd_half 时技能冷却按 cdRate 倍速走完。
+       只改推进速率、不动 def.cd —— 初始随机冷却、召唤物技能、cast 时的
+       cd0 重置全部自然吃到倍率；没挂异变的对局倍率恒为 1，行为不变。 */
+    var cdRate = (g.mut && g.mut.params && g.mut.params.cdRate) || 1;
+
     /* 1) 冷却递减 + 施法前摇推进（被定身时前摇冻结） */
     for (i = 0; i < g.units.length; i++) {
       u = g.units[i];
       if (u.dead) continue;
       if (u.skills) {
         for (s = 0; s < u.skills.length; s++) {
-          u.skills[s].cd = Math.max(0, u.skills[s].cd - ms);
+          u.skills[s].cd = Math.max(0, u.skills[s].cd - ms * cdRate);
           /* 永夜归返这类要回溯血量的技能：声明 hpTrackMs 就记录血量历史 */
           if (u.skills[s].def && u.skills[s].def.hpTrackMs) {
             g.trackHpHist(u.skills[s], u, ms);
