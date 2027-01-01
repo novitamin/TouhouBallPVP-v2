@@ -6,7 +6,7 @@
 
 ## 当前状态
 
-Phase 0–2 已完成（v0.8.0 已推送）；当前待验收：**P3b 技能迁移全部完成**（技能运行时 + 38 / 38 个技能全部迁入）。
+Phase 0–3 已完成（v0.9.0）；**P3 技能迁移全部完成**（技能运行时 + 38 / 38 个技能全部迁入）。下一阶段规划见 [docs/next-stage.md](docs/next-stage.md)（主界面 UI 优化 / 角色图鉴 / 角色与技能编辑器）。
 
 ### 页面与流程
 
@@ -27,7 +27,7 @@ play.html    对局（固定步进主循环 + 结算叠加层：再来一局 / �
 - 浏览器自动冒烟：`node tools/smoke-browser.js`（`--url` / `--wait` / `--shot` / `--eval` / `--pre`）
 - 测试：`node tests/run.js`（118 项）
 
-> 尚未实现：异变对局效果（P3）、音频、图鉴 / 编辑器页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
+> 尚未实现：异变对局效果、音频、角色图鉴页、角色 / 技能编辑器页、视频导出。下一阶段准备见 [docs/next-stage.md](docs/next-stage.md)。详见 [docs/architecture.md](docs/architecture.md)。
 
 已完成模块：
 
