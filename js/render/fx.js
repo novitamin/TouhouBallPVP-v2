@@ -1,0 +1,166 @@
+/* =========================================================
+ * js/render/fx.js — 纯视觉特效（模块 render/fx）
+ * ---------------------------------------------------------
+ * 订阅对局事件（damage / death / roundOver），生成飘字、冲击环、碎粒与屏震。
+ * 只读事件数据、只使用视觉随机流（RNG.visual）—— 绝不碰对局逻辑随机或对局状态。
+ * 计时由渲染循环按真实帧间隔传入 dt，命中停顿期间照样能播放（不依赖 game.time）。
+ * ========================================================= */
+TBP.define('render/fx', ['core/rng'], function (RNG) {
+  'use strict';
+
+  var V = RNG.visual;
+
+  function create() {
+    var popups = [], rings = [], parts = [], shake = 0, over = null;
+
+    function bind(bus) {
+      bus.on('damage', function (p) {
+        var t = p.tgt;
+        if (!t || !t.body) return;
+        var pos = t.body.position;
+        var r = t.def.radius;
+        var crit = !!p.crit;
+
+        popups.push({
+          x: pos.x + V.range(-14, 14),
+          y: pos.y - r * 0.55,
+          text: '-' + p.amount,
+          color: p.color || (p.kind === 'hit' ? '#ffffff' : '#ffe066'),
+          t: 0, life: 760, size: crit ? 48 : 34
+        });
+
+        rings.push({
+          x: pos.x, y: pos.y,
+          r0: r * 0.5, r1: r * 1.35,
+          t: 0, life: 240, color: p.color || '#ffffff', width: 7
+        });
+
+        if (p.src && p.src.body) {
+          var sp = p.src.body.position;
+          rings.push({
+            x: (sp.x + pos.x) / 2, y: (sp.y + pos.y) / 2,
+            r0: 10, r1: 48,
+            t: 0, life: 200, color: crit ? '#ffe066' : '#ffb347', width: 5
+          });
+        }
+        shake = Math.max(shake, crit ? 14 : 8);
+      });
+
+      bus.on('death', function (p) {
+        var u = p.unit;
+        if (!u || !u.body) return;
+        var pos = u.body.position;
+        var col = u.def.color || '#ffffff';
+        for (var i = 0; i < 18; i++) {
+          var a = V.range(0, Math.PI * 2), sp = V.range(2, 9);
+          parts.push({
+            x: pos.x, y: pos.y,
+            vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+            r: V.range(4, 9), color: col,
+            t: 0, life: V.range(420, 720)
+          });
+        }
+        rings.push({
+          x: pos.x, y: pos.y,
+          r0: u.def.radius * 0.6, r1: u.def.radius * 2.4,
+          t: 0, life: 360, color: '#ffffff', width: 12
+        });
+        shake = Math.max(shake, 18);
+      });
+
+      bus.on('roundOver', function (p) {
+        over = { winner: p.winner, byTimeout: !!p.byTimeout, t: 0 };
+      });
+    }
+
+    function update(dt) {
+      var i;
+      for (i = popups.length - 1; i >= 0; i--) {
+        popups[i].t += dt;
+        if (popups[i].t >= popups[i].life) popups.splice(i, 1);
+      }
+      for (i = rings.length - 1; i >= 0; i--) {
+        rings[i].t += dt;
+        if (rings[i].t >= rings[i].life) rings.splice(i, 1);
+      }
+      for (i = parts.length - 1; i >= 0; i--) {
+        var q = parts[i];
+        q.t += dt;
+        if (q.t >= q.life) { parts.splice(i, 1); continue; }
+        var f = dt / 16.67;
+        q.x += q.vx * f;
+        q.y += q.vy * f;
+        q.vx *= Math.pow(0.94, f);
+        q.vy *= Math.pow(0.94, f);
+      }
+      if (over) over.t += dt;
+      shake *= Math.pow(0.84, dt / 16.67);
+      if (shake < 0.35) shake = 0;
+    }
+
+    function applyShake(ctx) {
+      if (shake > 0.4) {
+        ctx.translate(V.range(-shake, shake), V.range(-shake, shake));
+      }
+    }
+
+    /* 单位下方的环（画在单位之前） */
+    function drawUnder(ctx) {
+      for (var i = 0; i < rings.length; i++) {
+        var r = rings[i];
+        var k = r.t / r.life;
+        ctx.save();
+        ctx.globalAlpha = 1 - k;
+        ctx.strokeStyle = r.color;
+        ctx.lineWidth = r.width * (1 - k * 0.6);
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.r0 + (r.r1 - r.r0) * k, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    /* 碎粒 + 伤害飘字（画在单位之后） */
+    function drawOver(ctx) {
+      var i;
+      for (i = 0; i < parts.length; i++) {
+        var q = parts[i];
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - q.t / q.life);
+        ctx.fillStyle = q.color;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, q.r * (1 - q.t / q.life * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      for (i = 0; i < popups.length; i++) {
+        var p = popups[i];
+        var k = p.t / p.life;
+        var y = p.y - k * 44;
+        ctx.save();
+        ctx.globalAlpha = k < 0.7 ? 1 : Math.max(0, (1 - k) / 0.3);
+        ctx.font = '800 ' + p.size + 'px "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+        ctx.strokeText(p.text, p.x, y);
+        ctx.fillStyle = p.color;
+        ctx.fillText(p.text, p.x, y);
+        ctx.restore();
+      }
+    }
+
+    return {
+      bind: bind,
+      update: update,
+      applyShake: applyShake,
+      drawUnder: drawUnder,
+      drawOver: drawOver,
+      over: function () { return over; },
+      shake: function () { return shake; }
+    };
+  }
+
+  return { create: create };
+});

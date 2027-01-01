@@ -18,5 +18,8 @@ window.TBP_MANIFEST = [
   'js/content/roster.js',
   'js/core/ai.js',
   'js/core/game.js',
-  'js/core/sim.js'
+  'js/core/sim.js',
+  'js/render/fx.js',
+  'js/render/renderer.js',
+  'js/app/game.js'
 ];

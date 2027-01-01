@@ -6,23 +6,23 @@
 
 ## 当前状态
 
-Phase 0–1 地基阶段：
+Phase 0–2 已完成（v0.2.0 已推送）；当前待验收：**P2b 最小渲染与浏览器入口**。
 
-- 模块内核（`js/kernel.js`）：`TBP.define` / `TBP.require`，无构建、显式依赖
-- 通用底层模块：配置、数学、随机（逻辑流与视觉流分离）、事件总线、对阵描述（MatchDescriptor）
-- 技能 schema 单源（`js/content/skill-schema.js`）：38 个技能的默认值、专属字段（原 SKILL_EXTRA）、行文案（原 SKILL_LABEL）合并到一份数据，编辑器与校验共用
-- 角色数据接入与校验（`js/content/characters.js`）：角色字段 + 技能字段/未知技能 id 统一校验
-Phase 2 引擎切片（无渲染）：
-
-- 角色 -> 开局定义：`content/roster`（未知角色报错、技能套 schema 默认值、镜像对局各自独立）
-- 对局引擎 `core/game`：任意队伍数、Matter 物理、伤害管线、普攻、击杀判胜、到点按队求和、伤害统计、事件广播
-- 走位/普攻 AI `core/ai`：漫游与缠斗状态机（无技能部分）
-- 模拟器 `core/sim` + 命令行 `node tools/sim.js`（固定种子逐帧复现）
+**现在可以打开浏览器看对局了（无技能版）**：
+- 双击 `index.html`（或起本地静态服务）打开游戏页
+- 默认 1v1（reimu vs marisa）；链接参数：`?t=reimu,sakuya|marisa,remilia`（多队多人）、`?seed=1`（固定种子，重开复现同一局）、`?mode=move|skill|fight`
+- 操作：`R` 重开；结算画面点击也可重开
+- 命令行无渲染跑局：`node tools/sim.js`
+- 浏览器自动冒烟：`node tools/smoke-browser.js`（可加 `--url` / `--wait` / `--shot` / `--eval`）
 - 测试：`node tests/run.js`（58 项）
 
-> 本阶段还没有渲染页面与技能；下一步接最小渲染与 `index.html` 入口。
+已完成模块：
 
-游戏入口页面与对局引擎将在后续里程碑加入，见 [docs/architecture.md](docs/architecture.md)。
+- 地基（P0/P1）：模块内核、manifest、配置 / 数学 / 随机（逻辑流与视觉流分离）/ 事件 / 对阵描述、技能 schema 单源（38 技能）、角色校验
+- 引擎（P2）：`content/roster`、`core/game`（任意队伍数、物理、伤害、普攻、判胜、统计、事件）、`core/ai`、`core/sim`
+- 表现与入口（P2b）：`render/fx`（飘字 / 冲击环 / 碎粒 / 屏震 / 结算）、`render/renderer`（固定 1080×1440、立绘 / 血条 / HUD / 结算遮罩）、`app/game`（固定步进主循环）
+
+> 尚未实现：技能释放（P3）、异变、音频、编辑器 / 抽取 / 图鉴页、视频导出。详见 [docs/architecture.md](docs/architecture.md)。
 
 ## 目录
 
@@ -34,15 +34,17 @@ js/
   core/           引擎核心：config / math / rng / events / match-descriptor
   content/        内容层：角色、技能 schema、异变、技能注册表（逐步迁入）
   data/           纯数据：characters-data.js 等
-  render/         渲染层（待建）
+  render/         渲染层：fx（事件驱动的特效）/ renderer（Canvas 2D）
   audio/          音频层（待建）
-  app/            页面入口逻辑（待建）
+  app/            页面入口逻辑：game（游戏页主循环）
 assets/
   chara/          角色立绘（已入库）
   audio/          音频素材（不入库，本地自备）
 tests/            Node 测试（零依赖，vm 沙箱加载 manifest）
 docs/             架构与路线文档
-tools/            录制 / 预览 / 批量工具（待重建）
+tools/            命令行工具：sim（无渲染跑局）/ smoke-browser（浏览器冒烟）/ sandbox（Node 沙箱）
+index.html        游戏页入口（P2b）
+css/              页面样式
 ```
 
 ## 素材与版权说明
